@@ -17,6 +17,10 @@
  *  - ead_courses.enrolledStudentIds (cursos EAD; o status de cada aluno é
  *    resolvido na coleção students).
  *
+ * Desempenho: students e course_enrollments são lidos em LOTES paginados
+ * (findRecordsByFilter com offset incremental, até o lote voltar vazio) e
+ * agregados na mesma passada; nunca se carrega a coleção inteira de uma vez.
+ *
  * Autorização: apenas os perfis root, admin, secretaria, academico,
  * matricula e coordenador (token nativo obrigatório; 403 "Acesso negado"
  * para os demais — financeiro, professor e aluno).
@@ -71,6 +75,8 @@ routerAdd('GET', '/backend/v1/reports/enrollments-by-course', (e) => {
     .trim()
     .toLowerCase()
 
+  const BATCH_SIZE = 500
+
   function normName(s) {
     return String(s || '')
       .trim()
@@ -86,102 +92,104 @@ routerAdd('GET', '/backend/v1/reports/enrollments-by-course', (e) => {
     return e.json(500, { error: 'Falha ao consultar os cursos.' })
   }
 
-  const courseById = {}
-  const courseNameCount = {}
+  // courseById: id -> agregado do curso; courseNameCount: nome normalizado -> quantidade
+  // courseIdByName: nome normalizado -> id do curso (usado só quando não há homônimo)
+  const courseById = new Map()
+  const courseNameCount = new Map()
+  const courseIdByName = new Map()
   for (let i = 0; i < courseRows.length; i++) {
     const c = courseRows[i]
-    courseById[c.id] = {
+    courseById.set(c.id, {
       id: c.id,
       kind: 'presencial',
       name: c.getString('name'),
       code: c.getString('code'),
       level: c.getString('level'),
       total: 0,
-      byStatus: {},
-    }
+      byStatus: new Map(),
+    })
     const nm = normName(c.getString('name'))
     if (nm) {
-      courseNameCount[nm] = (courseNameCount[nm] || 0) + 1
+      courseNameCount.set(nm, (courseNameCount.get(nm) || 0) + 1)
+      courseIdByName.set(nm, c.id)
     }
   }
 
-  // --- 2) alunos: fonte principal de matrícula por curso ---
-  let studentRows = []
-  try {
-    studentRows = app.findRecordsByFilter('students', '', '', 5000, 0)
-  } catch (studentErr) {
-    console.log('[EnrollReport] Erro ao listar alunos:', studentErr)
-    return e.json(500, { error: 'Falha ao consultar as matrículas.' })
+  // resolve o curso de um registro (courseId primeiro; fallback por nome sem homônimo)
+  function resolveCourse(rec) {
+    const cid = String(rec.getString('courseId') || '')
+    if (cid && courseById.has(cid)) {
+      return courseById.get(cid)
+    }
+    const nm = normName(rec.getString('courseName'))
+    if (nm && courseNameCount.get(nm) === 1 && courseIdByName.has(nm)) {
+      return courseById.get(courseIdByName.get(nm))
+    }
+    return null
   }
 
-  const studentStatusById = {}
-  for (let i = 0; i < studentRows.length; i++) {
-    const s = studentRows[i]
-    studentStatusById[s.id] = String(s.getString('status') || '').toLowerCase()
-
-    let target = null
-    const sid = String(s.getString('courseId') || '')
-    if (sid && courseById[sid]) {
-      target = courseById[sid]
+  // --- 2) alunos (lotes): fonte principal de matrícula por curso ---
+  const studentStatusById = new Map()
+  let studentOffset = 0
+  while (true) {
+    let studentBatch = []
+    try {
+      studentBatch = app.findRecordsByFilter('students', '', '+id', BATCH_SIZE, studentOffset)
+    } catch (studentErr) {
+      console.log('[EnrollReport] Erro ao listar alunos:', studentErr)
+      return e.json(500, { error: 'Falha ao consultar as matrículas.' })
     }
-    if (!target) {
-      // fallback legado por nome, apenas quando não há homônimo
-      const nm = normName(s.getString('courseName'))
-      if (nm && courseNameCount[nm] === 1) {
-        for (let j = 0; j < courseRows.length; j++) {
-          if (normName(courseRows[j].getString('name')) === nm) {
-            target = courseById[courseRows[j].id]
-            break
-          }
-        }
-      }
+    if (!studentBatch || studentBatch.length === 0) break
+
+    for (let i = 0; i < studentBatch.length; i++) {
+      const s = studentBatch[i]
+      const stAluno = String(s.getString('status') || '').toLowerCase()
+      studentStatusById.set(s.id, stAluno)
+
+      const target = resolveCourse(s)
+      if (!target) continue
+
+      const st = stAluno
+      if (level && target.level !== level) continue
+      if (statusFilter && st !== statusFilter) continue
+
+      target.total++
+      target.byStatus.set(st, (target.byStatus.get(st) || 0) + 1)
     }
-    if (!target) continue
-
-    const st = String(s.getString('status') || '').toLowerCase()
-    if (level && target.level !== level) continue
-    if (statusFilter && st !== statusFilter) continue
-
-    target.total++
-    target.byStatus[st] = (target.byStatus[st] || 0) + 1
+    studentOffset += studentBatch.length
   }
 
-  // --- 3) inscrições da Biblioteca de Cursos (course_enrollments) ---
-  let enrollRows = []
-  try {
-    enrollRows = app.findRecordsByFilter('course_enrollments', '', '', 5000, 0)
-  } catch (enrollErr) {
-    console.log('[EnrollReport] Erro ao listar inscrições:', enrollErr)
-    return e.json(500, { error: 'Falha ao consultar as inscrições.' })
-  }
-
-  for (let i = 0; i < enrollRows.length; i++) {
-    const r = enrollRows[i]
-
-    let target = null
-    const cid = String(r.getString('courseId') || '')
-    if (cid && courseById[cid]) {
-      target = courseById[cid]
+  // --- 3) inscrições da Biblioteca de Cursos (lotes) ---
+  let enrollOffset = 0
+  while (true) {
+    let enrollBatch = []
+    try {
+      enrollBatch = app.findRecordsByFilter(
+        'course_enrollments',
+        '',
+        '+id',
+        BATCH_SIZE,
+        enrollOffset,
+      )
+    } catch (enrollErr) {
+      console.log('[EnrollReport] Erro ao listar inscrições:', enrollErr)
+      return e.json(500, { error: 'Falha ao consultar as inscrições.' })
     }
-    if (!target) {
-      const nm = normName(r.getString('courseName'))
-      if (nm && courseNameCount[nm] === 1) {
-        for (let j = 0; j < courseRows.length; j++) {
-          if (normName(courseRows[j].getString('name')) === nm) {
-            target = courseById[courseRows[j].id]
-            break
-          }
-        }
-      }
+    if (!enrollBatch || enrollBatch.length === 0) break
+
+    for (let i = 0; i < enrollBatch.length; i++) {
+      const r = enrollBatch[i]
+      const target = resolveCourse(r)
+      if (!target) continue
+
+      const st = String(r.getString('status') || '').toLowerCase()
+      if (level && target.level !== level) continue
+      if (statusFilter && st !== statusFilter) continue
+
+      target.total++
+      target.byStatus.set(st, (target.byStatus.get(st) || 0) + 1)
     }
-    if (!target) continue
-
-    const st = String(r.getString('status') || '').toLowerCase()
-    if (level && target.level !== level) continue
-    if (statusFilter && st !== statusFilter) continue
-
-    target.total++
-    target.byStatus[st] = (target.byStatus[st] || 0) + 1
+    enrollOffset += enrollBatch.length
   }
 
   // --- 4) cursos EAD (ead_courses) — contagem por enrolledStudentIds ---
@@ -195,7 +203,7 @@ routerAdd('GET', '/backend/v1/reports/enrollments-by-course', (e) => {
 
   const items = []
   for (let i = 0; i < courseRows.length; i++) {
-    const item = courseById[courseRows[i].id]
+    const item = courseById.get(courseRows[i].id)
     // curso sem matrícula continua na lista, com zero (vaga ociosa)
     if (!level || item.level === level) {
       items.push(item)
@@ -222,33 +230,52 @@ routerAdd('GET', '/backend/v1/reports/enrollments-by-course', (e) => {
       code: '',
       level: 'ead',
       total: 0,
-      byStatus: {},
+      byStatus: new Map(),
     }
     for (let j = 0; j < ids.length; j++) {
-      const st = studentStatusById[String(ids[j])] || 'matriculado'
+      const st = studentStatusById.get(String(ids[j])) || 'matriculado'
       if (statusFilter && st !== statusFilter) continue
       item.total++
-      item.byStatus[st] = (item.byStatus[st] || 0) + 1
+      item.byStatus.set(st, (item.byStatus.get(st) || 0) + 1)
     }
     items.push(item)
+  }
+
+  // --- saída: byStatus volta ao formato de objeto simples ---
+  const outItems = []
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    const byStatusOut = Object.create(null)
+    it.byStatus.forEach(function (count, status) {
+      byStatusOut[status] = count
+    })
+    outItems.push({
+      id: it.id,
+      kind: it.kind,
+      name: it.name,
+      code: it.code,
+      level: it.level,
+      total: it.total,
+      byStatus: byStatusOut,
+    })
   }
 
   // --- resumo (reage aos filtros) ---
   let totalMatriculas = 0
   let topCursoName = ''
   let topCursoTotal = 0
-  for (let i = 0; i < items.length; i++) {
-    totalMatriculas += items[i].total
-    if (items[i].total > topCursoTotal) {
-      topCursoTotal = items[i].total
-      topCursoName = items[i].name
+  for (let i = 0; i < outItems.length; i++) {
+    totalMatriculas += outItems[i].total
+    if (outItems[i].total > topCursoTotal) {
+      topCursoTotal = outItems[i].total
+      topCursoName = outItems[i].name
     }
   }
-  const totalCursos = items.length
+  const totalCursos = outItems.length
   const mediaPorCurso = totalCursos > 0 ? Math.round((totalMatriculas / totalCursos) * 10) / 10 : 0
 
   return e.json(200, {
-    items: items,
+    items: outItems,
     statuses: [
       'matriculado',
       'ativo',
