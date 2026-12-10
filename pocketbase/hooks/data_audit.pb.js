@@ -448,15 +448,8 @@ routerAdd('GET', '/backend/v1/data/audit', (e) => {
       (page - 1) * perPage,
       bind,
     )
-    // countRecordsByFilter não existe no JSVM: contagem via varredura completa.
-    const total = app.findRecordsByFilter(
-      'data_audit',
-      filterExpr,
-      '-created',
-      10000,
-      0,
-      bind,
-    ).length
+    // Contagem dedicada (sem carregar registros em memória).
+    const total = app.countRecords('data_audit', filterExpr, bind)
 
     const mapped = []
     for (let i = 0; i < items.length; i++) {
