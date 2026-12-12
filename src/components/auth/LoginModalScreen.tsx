@@ -111,6 +111,10 @@ export function LoginModalScreen() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  // v0.0.134: orientação exibida sob o erro quando o login direto do card
+  // falha por senha incorreta (a senha da conta diverge da senha demo —
+  // ex.: reset administrativo). Não altera bloqueio nem rate limit.
+  const [demoPasswordHint, setDemoPasswordHint] = useState(false)
   const [activeTab, setActiveTab] = useState<'login' | 'demo' | 'cadastro'>('demo')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [copiedAccount, setCopiedAccount] = useState<string | null>(null)
@@ -277,14 +281,21 @@ export function LoginModalScreen() {
     setActiveTab('login')
     setIsSubmitting(true)
     setErrorMessage(null)
+    setDemoPasswordHint(false)
 
     try {
       const result = await login(demoEmail, DEMO_USER_PASSWORD)
       if (!result.ok) {
+        // Mensagem diferenciada do servidor (rate limit não é falha de senha:
+        // mostra a orientação apenas quando o servidor recusou a credencial).
+        const isWrongPassword = /senha incorreta|senha errada/i.test(result.message || '')
+        setDemoPasswordHint(isWrongPassword)
         setErrorMessage(
           result.message ||
             'Falha ao autenticar conta demo no PocketBase. Verifique se o backend está ativo.',
         )
+      } else {
+        setDemoPasswordHint(false)
       }
     } catch {
       setErrorMessage('Erro ao autenticar com a conta demo.')
@@ -496,6 +507,12 @@ export function LoginModalScreen() {
                 <AlertTriangle className="h-4 w-4 text-amber-400" />
                 <AlertDescription className="text-xs">
                   {errorMessage} (Falhas registradas: {loginAttempts}/4)
+                  {demoPasswordHint ? (
+                    <span className="mt-1.5 block text-amber-200/90">
+                      Esta conta pode ter a senha alterada por um administrador. Use "Esqueci minha
+                      senha" ou peça o reset em Usuários &amp; Equipe.
+                    </span>
+                  ) : null}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -599,6 +616,8 @@ export function LoginModalScreen() {
                             type="button"
                             onClick={() => {
                               setShowForgotView(false)
+                              setErrorMessage(null)
+                              setDemoPasswordHint(false)
                               setActiveTab('login')
                             }}
                             className="text-xs bg-blue-600 hover:bg-blue-500 text-white"
@@ -716,10 +735,16 @@ export function LoginModalScreen() {
                         </span>
                       </div>
 
-                      <div className="text-xs text-slate-400 flex items-center justify-between">
+                      <div className="text-xs text-slate-400 flex flex-col gap-1">
                         <span>
                           Clique em um cartão para autenticar no servidor ou use o botão para
                           preencher:
+                        </span>
+                        <span className="text-[11px]">
+                          Vale para as contas do domínio{' '}
+                          <span className="font-mono text-slate-300">@portalcursos.ng</span>. Contas
+                          cuja senha foi alterada por um administrador exigem login manual ou
+                          redefinição de senha.
                         </span>
                         {isLoadingAccounts ? (
                           <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
@@ -783,7 +808,7 @@ export function LoginModalScreen() {
                                   <span className="truncate">{account.email}</span>
                                 </div>
                                 <div className="flex items-center justify-between text-slate-400 font-mono">
-                                  <span>Senha:</span>
+                                  <span>Senha demo:</span>
                                   <span className="text-amber-300 font-semibold">
                                     {DEMO_USER_PASSWORD}
                                   </span>
