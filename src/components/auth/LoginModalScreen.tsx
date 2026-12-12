@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { usePortal } from '@/context/PortalContext'
 import { DEMO_ACCOUNTS } from '@/data/portalMockData'
-import { DEMO_USER_PASSWORD } from '@/lib/portalDb'
-import { UserRole } from '@/types/portal'
+import { DEMO_USER_PASSWORD, fetchLoginAccounts } from '@/lib/portalDb'
+import { UserAccount, UserRole } from '@/types/portal'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -41,6 +41,26 @@ interface ResetLockState {
 const STORAGE_KEY_RESET_LOCK = 'portalcursos_reset_lock'
 const MAX_RESET_ATTEMPTS = 3
 const RESET_LOCKOUT_MS = 60_000 // 1 minuto de bloqueio após 3 envios
+
+// Rótulos de papel — MESMA tabela de UsuariosEquipeModule.tsx (ROLE_OPTIONS),
+// para a aba de contas nunca divergir (bibliotecario → "Bibliotecário(a)
+// Responsável"). Cai para roleTitle do registro quando o papel não está aqui.
+const ROLE_LABEL_BY_ROLE: Record<UserRole, string> = {
+  root: 'Super Administrador (Root)',
+  admin: 'Administrador(a) Geral',
+  secretaria: 'Chefe de Secretaria Geral',
+  financeiro: 'Gestor(a) Financeiro',
+  academico: 'Pró-Reitor(a) Acadêmico',
+  matricula: 'Analista de Matrículas',
+  coordenador: 'Coordenador(a) de Curso',
+  professor: 'Docente Permanente',
+  bibliotecario: 'Bibliotecário(a) Responsável',
+  aluno: 'Aluno(a) Regular',
+}
+
+function roleDisplayLabel(role: UserRole, fallback?: string): string {
+  return ROLE_LABEL_BY_ROLE[role] ?? fallback ?? role
+}
 
 function loadResetLock(): ResetLockState {
   try {
@@ -128,6 +148,34 @@ export function LoginModalScreen() {
       if (autoLoginTimerRef.current !== null) window.clearTimeout(autoLoginTimerRef.current)
     }
   }, [])
+
+  // Contas REAIS do banco (collection users): o caminho principal da aba de
+  // contas. Enquanto carrega, mantém a lista estática DEMO_ACCOUNTS visível;
+  // se a leitura falhar, o fallback estático permanece (comportamento
+  // degradado aceitável). Recarrega sempre que a tela volta a ser exibida.
+  const [loginAccounts, setLoginAccounts] = useState<UserAccount[] | null>(null)
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true)
+  useEffect(() => {
+    if (currentUser) return
+    let cancelled = false
+    setIsLoadingAccounts(true)
+    fetchLoginAccounts()
+      .then((accounts) => {
+        if (cancelled) return
+        setLoginAccounts(accounts && accounts.length > 0 ? accounts : null)
+      })
+      .catch(() => {
+        if (!cancelled) setLoginAccounts(null)
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingAccounts(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [currentUser])
+
+  const displayAccounts: UserAccount[] = loginAccounts ?? DEMO_ACCOUNTS
 
   // Se já há usuário logado, não renderiza tela
   if (currentUser) {
@@ -650,7 +698,11 @@ export function LoginModalScreen() {
                           </div>
                         </div>
                         <span className="text-[11px] text-blue-400 font-mono">
-                          9 contas autenticadas no servidor
+                          {isLoadingAccounts
+                            ? 'Carregando contas do servidor...'
+                            : loginAccounts
+                              ? `${displayAccounts.length} contas ativas no servidor`
+                              : 'Usando lista de contas demo (servidor indisponível)'}
                         </span>
                       </div>
 
@@ -659,10 +711,16 @@ export function LoginModalScreen() {
                           Clique em um cartão para autenticar no servidor ou use o botão para
                           preencher:
                         </span>
+                        {isLoadingAccounts ? (
+                          <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            Carregando contas do banco...
+                          </span>
+                        ) : null}
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                        {DEMO_ACCOUNTS.map((account) => {
+                        {displayAccounts.map((account) => {
                           const roleBadgeColor: Record<UserRole, string> = {
                             root: 'bg-red-500/20 text-red-300 border-red-500/30',
                             admin: 'bg-purple-500/20 text-purple-300 border-purple-500/30',
@@ -703,9 +761,9 @@ export function LoginModalScreen() {
                                   </div>
                                   <Badge
                                     variant="outline"
-                                    className={`text-[10px] px-1.5 py-0 uppercase tracking-wide border ${roleBadgeColor[account.role]}`}
+                                    className={`text-[10px] px-1.5 py-0 tracking-wide border ${roleBadgeColor[account.role]}`}
                                   >
-                                    {account.role}
+                                    {roleDisplayLabel(account.role, account.roleTitle)}
                                   </Badge>
                                 </div>
                               </div>

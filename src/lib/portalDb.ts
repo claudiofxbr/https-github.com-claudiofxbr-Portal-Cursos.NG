@@ -442,6 +442,25 @@ export function pbFileUrl(collection: string, recordId: string, filename: string
   return `${base}/api/files/${collection}/${recordId}/${encodeURIComponent(filename)}`
 }
 
+// Contas reais e ativas da collection `users` para a aba de contas da tela de
+// login. Mesma leitura da listagem de Usuários & Equipe (getFullList em users,
+// mapeamento mapAuthUser), filtrando status = "ativo" e apenas a conta de
+// serviço dedicada svc@portalcursos.ng — nunca portal@ nem outros usuários.
+// Retorna null quando a leitura do banco falha (a tela decide o fallback).
+export async function fetchLoginAccounts(): Promise<UserAccount[] | null> {
+  try {
+    await ensureAuth()
+    const authUsers = await pb.collection('users').getFullList({ sort: 'name' })
+    return authUsers
+      .filter((u) => u.email !== SERVICE_ACCOUNT_EMAIL)
+      .map((u) => mapAuthUser(u as unknown as AnyRec))
+      .filter((u) => u.status === 'ativo')
+  } catch (err) {
+    console.warn('[portalDb] falha ao carregar contas para a tela de login:', err)
+    return null
+  }
+}
+
 // Resolvedor de foto do usuário: aceita URL pronta (legado) ou o NOME do
 // arquivo no campo `avatar` da collection `users` (constrói a URL pública).
 export function resolveUserAvatarUrl(recordId: string, avatarValue: string | undefined): string {
