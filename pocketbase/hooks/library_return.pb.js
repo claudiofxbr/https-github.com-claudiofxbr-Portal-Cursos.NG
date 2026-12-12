@@ -84,25 +84,16 @@ routerAdd(
       loan.set('returnedAt', returnedAt)
       app.save(loan)
 
-      // ---- Devolve o exemplar ao acervo (cópia devolvida) ----
-      const bookId = (loan.get('bookId') || '') + ''
-      if (bookId) {
-        try {
-          const book = app.findRecordById('library_books', bookId)
-          const currentCopies = book.getInt('availableCopies')
-          book.set('availableCopies', currentCopies + 1)
-          app.save(book)
-        } catch (err) {
-          // livro removido do acervo no meio: a devolução permanece válida
-        }
-      }
+      // ---- Devolve o exemplar ao acervo ----
+      // library_books NÃO tem availableCopies: a disponibilidade é derivada
+      // (totalCopies menos empréstimos ativos), então nada a incrementar aqui.
+      // A devolução fica registrada em library_loans.returnedAt.
 
       // ---- Auditoria de dados (mesmo padrão de data_audit.pb.js) ----
       try {
         const auditCol = app.findCollectionByNameOrId('data_audit')
         const auditRec = new Record(auditCol)
         auditRec.set('action', 'update')
-        auditRec.set('collName', 'library_loans')
         auditRec.set('recordRef', loan.get('id') + '')
         auditRec.set(
           'recordLabel',
@@ -115,12 +106,10 @@ routerAdd(
         try {
           auditRec.set('actorName', String(auth.getString('name') || auth.email() || ''))
         } catch (_) {}
+        auditRec.set('collName', 'library_loans')
         auditRec.set('src', 'app')
         try {
-          auditRec.set('changesJson', [
-            { field: 'status', from: status, to: 'devolvido' },
-            { field: 'returnDate', from: '', to: returnedAt },
-          ])
+          auditRec.set('changesJson', [{ field: 'returnedAt', from: wasReturned, to: returnedAt }])
         } catch (_) {}
         app.save(auditRec)
       } catch (err) {

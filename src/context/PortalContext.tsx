@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from 'react'
 import {
   UserRole,
   UserAccount,
@@ -303,6 +311,10 @@ interface PortalContextType {
     options?: { force?: boolean },
   ) => Promise<{ success: boolean; loan?: LibraryLoan; error?: string }>
   deleteLibraryLoan: (id: string) => Promise<boolean>
+
+  // v0.0.120: quem pode registrar devoluções (bibliotecário tem acesso APENAS
+  // a esta ação, sem criar/empréstimos novos).
+  canReturnLoan: boolean
 
   // Turmas e Horários
   classes: ClassItem[]
@@ -3194,32 +3206,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }
 
     const isoDate = returnDate || new Date().toISOString().slice(0, 10)
-    const updatedLoan: LibraryLoan = {
-      ...loan,
-      returnedAt: isoDate,
-      status: 'devolvido',
-      updated: new Date().toISOString(),
-    }
 
-    setLibraryLoans((prev) => prev.map((l) => (l.id === loanId ? updatedLoan : l)))
-    setLibraryBooks((prev) =>
-      prev.map((b) =>
-        b.id === loan.bookId
-          ? { ...b, availableCopies: Math.min(b.totalCopies, b.availableCopies + 1) }
-          : b,
-      ),
-    )
-
-    try {
-      const saved = await portalDb.returnLibraryLoan(loanId, isoDate)
-      if (saved) {
-        setLibraryLoans((prev) => prev.map((l) => (l.id === loanId ? saved : l)))
-        return { success: true, loan: saved }
-      }
-      return { success: true, loan: updatedLoan }
-    } catch {
-      return { success: true, loan: updatedLoan }
+    // v0.0.120: grava DE VERDADE no banco (rota dedicada com gate de papel).
+    // Sem otimismo: se a rota falhar (403/404/409), o erro volta para a UI
+    // mostrar — nada é alterado localmente.
+    const saved = await portalDb.returnLibraryLoan(loanId, isoDate)
+    if (saved) {
+      setLibraryLoans((prev) => prev.map((l) => (l.id === loanId ? saved : l)))
+      return { success: true, loan: saved }
     }
+    return { success: false, error: 'Erro ao registrar devolução.' }
   }
 
   const canRenewLoan = useCallback(
@@ -3276,6 +3272,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     },
     [librarySettings],
   )
+
+  // v0.0.120: quem pode registrar devoluções — root/admin/secretaria/bibliotecario.
+  // O bibliotecário NÃO tem permissão de update direto na coleção
+  // library_loans: a devolução vai pela rota dedicada /library/loans/return,
+  // que faz o gate de papel no servidor.
+  const canReturnLoan = useMemo(() => {
+    const role = currentUser?.role
+    return role === 'root' || role === 'admin' || role === 'secretaria' || role === 'bibliotecario'
+  }, [currentUser?.role])
 
   const updateLibrarySettings = async (
     newSettings: Partial<Omit<LibrarySettings, 'id' | 'created' | 'updated'>>,
@@ -3626,6 +3631,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         librarySettings,
         updateLibrarySettings,
         canRenewLoan,
+        canReturnLoan,
         createLibraryBook,
         updateLibraryBook,
         deleteLibraryBook,

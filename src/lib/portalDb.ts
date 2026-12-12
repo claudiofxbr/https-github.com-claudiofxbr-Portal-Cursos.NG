@@ -1,4 +1,7 @@
 // ------------------- Auditoria de Autenticação (v0.0.97) -------------------
+import pb from '@/lib/pocketbase/client'
+import { extractFieldErrors } from '@/lib/pocketbase/errors'
+import { ClientResponseError } from 'pocketbase'
 
 export interface AuthAuditEvent {
   id: string
@@ -196,10 +199,6 @@ export async function updateAppUser(params: {
 
 // ---------------- Devolução de empréstimo da Biblioteca (v0.0.120) ----------------
 
-import { ClientResponseError } from 'pocketbase'
-import { extractFieldErrors } from '@/lib/pocketbase/errors'
-import pb from '@/lib/pocketbase/client'
-
 export interface LibraryLoanReturnResponse {
   success?: boolean
   error?: string
@@ -342,9 +341,6 @@ export async function fetchEnrollmentsByCourse(
 // Camada de acesso ao PocketBase (Skip Cloud) para o PortalCursos.NG.
 // Toda leitura/escrita de dados do portal passa por aqui: o PortalContext
 // consome este módulo, e os módulos de UI continuam usando apenas o contexto.
-import pb from '@/lib/pocketbase/client'
-import { extractFieldErrors } from '@/lib/pocketbase/errors'
-import { ClientResponseError } from 'pocketbase'
 import {
   UserAccount,
   Student,
@@ -3227,8 +3223,21 @@ export const portalDb = {
         // v0.0.120: devolução via rota dedicada com gate de papel
         // (root/admin/secretaria/bibliotecario) — o bibliotecário não tem
         // permissão de update direto na coleção, só nesta ação.
-        const rec = await returnLibraryLoanViaApi(loanId, returnDate)
-        return mapLibraryLoan(rec as unknown as AnyRec)
+        const resp = await returnLibraryLoanViaApi(loanId, returnDate)
+        // A resposta traz o empréstimo atualizado (status devolvido +
+        // returnedAt). Reformatamos de volta para o formato LibraryLoan do
+        // portal — e re-derivamos o status a partir de returnedAt.
+        const loanFromApi = resp.loan || {}
+        return {
+          ...mapLibraryLoan(loanFromApi as unknown as AnyRec),
+          // Fallbacks para campos o hook sempre devolve:
+          id: loanId,
+          returnedAt: (loanFromApi.returnDate as string) || returnDate || undefined,
+          status: computeLoanStatus(
+            returnDate || '',
+            (loanFromApi.returnDate as string) || returnDate,
+          ),
+        } as LibraryLoan
       },
       null as LibraryLoan | null,
     ),

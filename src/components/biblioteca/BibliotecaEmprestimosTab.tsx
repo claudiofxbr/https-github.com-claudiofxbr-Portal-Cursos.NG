@@ -62,6 +62,7 @@ export function BibliotecaEmprestimosTab({
     librarySettings,
     updateLibrarySettings,
     canRenewLoan,
+    canReturnLoan,
     currentUser,
     students,
     createLibraryLoan,
@@ -69,17 +70,13 @@ export function BibliotecaEmprestimosTab({
     renewLibraryLoan,
   } = usePortal()
 
+  const isBibliotecario = currentUser?.role === 'bibliotecario'
   const canForceRenew = currentUser?.role === 'root' || currentUser?.role === 'admin'
   const canManageSettings =
     currentUser?.role === 'root' ||
     currentUser?.role === 'admin' ||
     currentUser?.role === 'secretaria'
-  // v0.0.120: bibliotecário pode registrar devoluções (apenas isso)
-  const canReturnLoan =
-    currentUser?.role === 'root' ||
-    currentUser?.role === 'admin' ||
-    currentUser?.role === 'secretaria' ||
-    currentUser?.role === 'bibliotecario'
+  const canCreateLoan = !isBibliotecario
 
   // Modal de Configurações da Biblioteca
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -447,7 +444,7 @@ export function BibliotecaEmprestimosTab({
             </Button>
           )}
 
-          {currentUser?.role !== 'bibliotecario' && (
+          {canCreateLoan && (
             <Button
               onClick={handleOpenNewLoan}
               className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-9 gap-1.5 shadow-sm shadow-blue-500/20"
@@ -576,11 +573,14 @@ export function BibliotecaEmprestimosTab({
                             )
                           }
 
+                          // v0.0.120: bibliotecário só registra devoluções — sem
+                          // renovação (a rota de return no backend rejeitaria).
+                          const canRenew = currentUser?.role !== 'bibliotecario'
                           const check = canRenewLoan(loan)
 
                           return (
                             <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              {check.allowed ? (
+                              {!canRenew ? null : check.allowed ? (
                                 <Button
                                   size="sm"
                                   variant="outline"
