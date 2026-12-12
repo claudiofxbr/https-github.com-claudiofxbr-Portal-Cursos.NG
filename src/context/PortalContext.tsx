@@ -89,7 +89,7 @@ interface PortalContextType {
   currentUser: UserAccount | null
   loginAttempts: number
   isLoginLockedOut: boolean
-  login: (email: string, password?: string) => Promise<boolean> | boolean
+  login: (email: string, password?: string) => Promise<{ ok: boolean; message?: string }>
   logout: () => void
   users: UserAccount[]
   updateUserRole: (userId: string, newRole: UserRole) => void
@@ -739,8 +739,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   }
 
   // Auth functions
-  const login = async (email: string, password?: string): Promise<boolean> => {
-    if (isLoginLockedOut) return false
+  const login = async (
+    email: string,
+    password?: string,
+  ): Promise<{ ok: boolean; message?: string }> => {
+    if (isLoginLockedOut) {
+      return {
+        ok: false,
+        message: 'Muitas tentativas. Aguarde alguns instantes antes de tentar novamente.',
+      }
+    }
 
     const clean = email.trim().toLowerCase()
     const pass = password || ''
@@ -752,7 +760,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       } else {
         setLoginLock({ attempts: nextAttempts, lockedUntil: 0 })
       }
-      return false
+      return { ok: false, message: 'Informe e-mail e senha para entrar.' }
     }
 
     try {
@@ -768,9 +776,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       // LGPD (correção/transparência): refetch dos dados ao trocar de sessão,
       // garantindo que nenhum dado otimista da sessão anterior permaneça.
       void bootFromDatabase()
-      return true
+      return { ok: true }
     } catch (err) {
       console.warn('[PortalContext] Falha de autenticação real no servidor:', err)
+
+      // Mensagem do servidor (usuário inexistente / senha errada / bloqueio por
+      // excesso de tentativas) tem prioridade sobre qualquer texto genérico.
+      const serverMessage =
+        err instanceof Error && err.message ? err.message : 'Credenciais inválidas.'
+      const normalized = serverMessage.replace(/^Error:\s*/i, '').trim() || 'Credenciais inválidas.'
 
       const nextAttempts = loginAttempts + 1
       if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
@@ -778,10 +792,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       } else {
         setLoginLock({ attempts: nextAttempts, lockedUntil: 0 })
       }
-      return false
+      return { ok: false, message: normalized }
     }
   }
-
   const logout = () => {
     logoutAuth().catch(() => {})
     setCurrentUser(null)

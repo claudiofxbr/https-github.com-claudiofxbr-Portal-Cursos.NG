@@ -211,10 +211,13 @@ export function LoginModalScreen() {
     setErrorMessage(null)
 
     try {
-      const ok = await login(email, password)
-      if (!ok) {
+      const result = await login(email, password)
+      if (!result.ok) {
+        // Mensagem diferenciada do servidor: usuário inexistente, senha errada
+        // ou conta bloqueada por excesso de tentativas (429 server-side).
         setErrorMessage(
-          'Credenciais inválidas. Verifique o e-mail e a senha informados ou use as credenciais das contas demo.',
+          result.message ||
+            'Credenciais inválidas. Verifique o e-mail e a senha informados ou use as credenciais das contas demo.',
         )
       } else {
         setErrorMessage(null)
@@ -276,10 +279,11 @@ export function LoginModalScreen() {
     setErrorMessage(null)
 
     try {
-      const ok = await login(demoEmail, DEMO_USER_PASSWORD)
-      if (!ok) {
+      const result = await login(demoEmail, DEMO_USER_PASSWORD)
+      if (!result.ok) {
         setErrorMessage(
-          'Falha ao autenticar conta demo no PocketBase. Verifique se o backend está ativo.',
+          result.message ||
+            'Falha ao autenticar conta demo no PocketBase. Verifique se o backend está ativo.',
         )
       }
     } catch {
@@ -352,7 +356,13 @@ export function LoginModalScreen() {
       setRegSuccess(true)
       if (autoLoginTimerRef.current !== null) window.clearTimeout(autoLoginTimerRef.current)
       autoLoginTimerRef.current = window.setTimeout(async () => {
-        await login(regEmail.trim(), safePass)
+        const result = await login(regEmail.trim(), safePass)
+        if (!result.ok) {
+          setErrorMessage(
+            result.message || 'Não foi possível entrar automaticamente. Faça login manualmente.',
+          )
+          setActiveTab('login')
+        }
       }, 1000)
     } catch {
       setRegError('Erro ao cadastrar usuário.')

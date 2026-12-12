@@ -5,7 +5,13 @@ import { ClientResponseError } from 'pocketbase'
 
 export interface AuthAuditEvent {
   id: string
-  eventType: 'login_success' | 'login_failed' | 'refresh' | 'logout' | 'blocked_attempt'
+  eventType:
+    | 'login_success'
+    | 'login_failed'
+    | 'refresh'
+    | 'logout'
+    | 'blocked_attempt'
+    | 'login_rate_limited'
   userId: string
   email: string
   reason: string
@@ -516,12 +522,22 @@ export async function loginWithPassword(
   const normalizedEmail = email.trim().toLowerCase()
 
   // 1) Validação de senha pelo mecanismo NATIVO do PocketBase (única fonte de verdade).
-  //    Um e-mail/senha inválidos param aqui com erro 400.
+  //    Um e-mail/senha inválidos param aqui com erro 400. O hook de rate limit
+  //    (auth_rate_limit.pb.js) devolve mensagens diferenciadas — usuário
+  //    inexistente, senha errada ou bloqueio por excesso de tentativas — que
+  //    chegam aqui em err.response.message e são repassadas à tela de login.
   try {
     await pb.collection('users').authWithPassword(normalizedEmail, password)
-  } catch (_err) {
+  } catch (err) {
     pb.authStore.clear()
-    throw new Error('Credenciais inválidas.')
+    let serverMessage = ''
+    const resp = (err as { response?: { message?: string } } | null)?.response
+    if (resp && typeof resp.message === 'string' && resp.message.trim()) {
+      serverMessage = resp.message.trim()
+    } else if (err instanceof Error && err.message.trim()) {
+      serverMessage = err.message.trim()
+    }
+    throw new Error(serverMessage || 'Credenciais inválidas.')
   }
 
   // 2) Registra a sessão de duas camadas no backend, apresentando o token nativo

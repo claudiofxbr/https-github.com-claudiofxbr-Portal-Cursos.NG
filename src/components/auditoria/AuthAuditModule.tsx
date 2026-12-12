@@ -42,6 +42,7 @@ const PAGE_SIZE = 25
 const EVENT_LABELS: Record<AuthAuditEvent['eventType'], string> = {
   login_success: 'Login bem-sucedido',
   login_failed: 'Login falho',
+  login_rate_limited: 'Bloqueio por excesso de tentativas',
   refresh: 'Renovação de sessão',
   logout: 'Logout',
   blocked_attempt: 'Tentativa bloqueada',
@@ -50,6 +51,7 @@ const EVENT_LABELS: Record<AuthAuditEvent['eventType'], string> = {
 const EVENT_BADGE_STYLES: Record<AuthAuditEvent['eventType'], string> = {
   login_success: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   login_failed: 'bg-red-100 text-red-800 border-red-200',
+  login_rate_limited: 'bg-orange-100 text-orange-800 border-orange-200',
   blocked_attempt: 'bg-orange-100 text-orange-800 border-orange-200',
   refresh: 'bg-slate-100 text-slate-700 border-slate-200',
   logout: 'bg-slate-100 text-slate-700 border-slate-200',
@@ -58,6 +60,7 @@ const EVENT_BADGE_STYLES: Record<AuthAuditEvent['eventType'], string> = {
 const EVENT_ICONS: Record<AuthAuditEvent['eventType'], typeof LogIn> = {
   login_success: LogIn,
   login_failed: Ban,
+  login_rate_limited: Ban,
   refresh: RefreshCw,
   logout: LogOut,
   blocked_attempt: Ban,
