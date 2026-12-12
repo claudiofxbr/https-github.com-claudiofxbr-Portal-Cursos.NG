@@ -84,6 +84,16 @@ const ROLE_OPTIONS: { role: UserRole; label: string; desc: string }[] = [
   },
 ]
 
+const ROLE_LABEL_BY_ROLE = Object.fromEntries(
+  ROLE_OPTIONS.map((opt) => [opt.role, opt.label]),
+) as Record<UserRole, string>
+
+// Rótulo exibido para o papel: vem da tabela de papéis (inclui 'bibliotecario'),
+// e só cai para o roleTitle salvo quando o papel não está na tabela.
+function roleDisplayLabel(role: UserRole, fallback?: string): string {
+  return ROLE_LABEL_BY_ROLE[role] ?? fallback ?? role
+}
+
 export function UsuariosEquipeModule() {
   const { users, updateUserRole, setUserAvatar, createUser, currentUser } = usePortal()
   const { toast } = useToast()
@@ -261,7 +271,7 @@ export function UsuariosEquipeModule() {
                         variant="secondary"
                         className="text-[10px] font-mono uppercase mt-0.5 bg-slate-800 text-blue-300 border border-slate-700"
                       >
-                        {user.role}
+                        {roleDisplayLabel(user.role, user.roleTitle)}
                       </Badge>
                     </div>
                   </div>
@@ -291,7 +301,7 @@ export function UsuariosEquipeModule() {
                 {/* Ações — coluna empilhada: Alterar, Alterar Papel, Alterar senha */}
                 <div className="pt-2 border-t border-slate-800 space-y-1.5">
                   <span className="block text-[10px] text-slate-500 truncate">
-                    {user.roleTitle}
+                    {roleDisplayLabel(user.role, user.roleTitle)}
                   </span>
                   <div className="flex flex-col items-stretch gap-1.5">
                     {/* Botão Alterar: edição completa (self sempre; terceiros root/admin — regras finais no backend) */}
