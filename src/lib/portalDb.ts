@@ -423,10 +423,15 @@ export const COLLECTIONS = {
 // Senha padrão dos 9 usuários demo na coleção users do PocketBase
 export const DEMO_USER_PASSWORD = 'Portal#2025'
 
+// E-mail da conta de serviço DEDICADA no PocketBase (collection users, papel
+// bibliotecario, roleTitle 'Conta de Serviço (interna)' — migração 0059).
+// Nenhum usuário real usa este e-mail: portal@portalcursos.ng é o bibliotecário.
+export const SERVICE_ACCOUNT_EMAIL = 'svc@portalcursos.ng'
+
 // Conta compartilhada de serviço usada como fallback apenas quando não há
 // usuário real autenticado no PocketBase (ex.: boot inicial antes do login).
 const SERVICE_AUTH = {
-  identity: 'portal@portalcursos.ng',
+  identity: SERVICE_ACCOUNT_EMAIL,
   password: DEMO_USER_PASSWORD,
 }
 
@@ -1658,9 +1663,10 @@ export async function loadAllData(): Promise<{
       // Tenta carregar usuários da coleção `users` (auth real)
       try {
         const authUsers = await pb.collection('users').getFullList({ sort: 'name' })
-        // Filtra a conta de serviço compartilhada da exibição pública de membros
+        // Filtra apenas a conta de serviço dedicada (svc@) da exibição pública
+        // de membros — usuários reais, inclusive portal@, aparecem todos.
         const filtered = authUsers
-          .filter((u) => u.email !== SERVICE_AUTH.identity)
+          .filter((u) => u.email !== SERVICE_ACCOUNT_EMAIL)
           .map((u) => mapAuthUser(u as unknown as AnyRec))
         if (filtered.length > 0) return filtered
       } catch {

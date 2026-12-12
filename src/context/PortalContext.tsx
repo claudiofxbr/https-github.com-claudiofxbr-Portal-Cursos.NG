@@ -72,6 +72,7 @@ import {
   AnyRec,
   parseVideoUrl,
   DEFAULT_LIBRARY_SETTINGS,
+  SERVICE_ACCOUNT_EMAIL,
 } from '@/lib/portalDb'
 import { enrollmentDb } from '@/lib/enrollmentDb'
 import { calculateConsolidatedAttendance } from '@/lib/academicCalculations'
@@ -512,7 +513,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     try {
       if (pb.authStore.isValid && pb.authStore.record) {
         const authRec = pb.authStore.record as unknown as AnyRec
-        if (authRec.email !== 'portal@portalcursos.ng') {
+        // Apenas a conta de serviço dedicada (svc@) não vira usuário corrente;
+        // usuários reais (inclusive portal@, o bibliotecário) entram normalmente.
+        if (authRec.email !== SERVICE_ACCOUNT_EMAIL) {
           return mapAuthUser(authRec)
         }
       }
@@ -629,7 +632,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         if (found) setCurrentUser(found)
       } else if (pb.authStore.isValid && pb.authStore.record) {
         const rec = pb.authStore.record as unknown as AnyRec
-        if (rec.email !== 'portal@portalcursos.ng') {
+        // Igual acima: só a conta de serviço dedicada (svc@) é ignorada aqui.
+        if (rec.email !== SERVICE_ACCOUNT_EMAIL) {
           const authUser = mapAuthUser(rec)
           const found = data.users.find(
             (u) => u.id === authUser.id || u.email.toLowerCase() === authUser.email.toLowerCase(),
