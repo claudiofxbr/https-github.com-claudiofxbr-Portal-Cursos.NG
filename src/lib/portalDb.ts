@@ -194,6 +194,46 @@ export async function updateAppUser(params: {
   }
 }
 
+// ---------------- Devolução de empréstimo da Biblioteca (v0.0.120) ----------------
+
+import { ClientResponseError } from 'pocketbase'
+import { extractFieldErrors } from '@/lib/pocketbase/errors'
+import pb from '@/lib/pocketbase/client'
+
+export interface LibraryLoanReturnResponse {
+  success?: boolean
+  error?: string
+  loan?: Record<string, unknown>
+}
+
+/**
+ * Registra a devolução de um empréstimo pela rota dedicada
+ * POST /backend/v1/library/loans/return (gate de papel no backend:
+ * root/admin/secretaria/bibliotecario — o bibliotecário NÃO tem permissão
+ * de update direto na coleção library_loans, só nesta ação).
+ */
+export async function returnLibraryLoanViaApi(
+  loanId: string,
+  returnDate?: string,
+): Promise<LibraryLoanReturnResponse> {
+  try {
+    const resp = await pb.send('/backend/v1/library/loans/return', {
+      method: 'POST',
+      body: {
+        loanId,
+        returnDate: returnDate || undefined,
+      },
+    })
+    return resp as LibraryLoanReturnResponse
+  } catch (err) {
+    if (err instanceof ClientResponseError && err.status === 403) {
+      throw new Error('Acesso negado: seu perfil não tem permissão para registrar devoluções.')
+    }
+    const msg = extractBackendMessage(err, 'Erro ao registrar devolução.')
+    throw new Error(msg)
+  }
+}
+
 // ----------------------- PagBank sandbox (v0.0.102) ------------------------
 
 export interface PagbankOrderResult {
@@ -3184,10 +3224,10 @@ export const portalDb = {
   returnLibraryLoan: (loanId: string, returnDate?: string) =>
     safeWrite(
       async () => {
-        const isoDate = returnDate || new Date().toISOString().slice(0, 10)
-        const rec = await pb.collection(COLLECTIONS.libraryLoans).update(loanId, {
-          returnedAt: isoDate,
-        })
+        // v0.0.120: devolução via rota dedicada com gate de papel
+        // (root/admin/secretaria/bibliotecario) — o bibliotecário não tem
+        // permissão de update direto na coleção, só nesta ação.
+        const rec = await returnLibraryLoanViaApi(loanId, returnDate)
         return mapLibraryLoan(rec as unknown as AnyRec)
       },
       null as LibraryLoan | null,

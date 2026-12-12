@@ -74,6 +74,12 @@ export function BibliotecaEmprestimosTab({
     currentUser?.role === 'root' ||
     currentUser?.role === 'admin' ||
     currentUser?.role === 'secretaria'
+  // v0.0.120: bibliotecário pode registrar devoluções (apenas isso)
+  const canReturnLoan =
+    currentUser?.role === 'root' ||
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'secretaria' ||
+    currentUser?.role === 'bibliotecario'
 
   // Modal de Configurações da Biblioteca
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
@@ -119,6 +125,7 @@ export function BibliotecaEmprestimosTab({
   // Diálogo de confirmação de Devolução
   const [loanToReturn, setLoanToReturn] = useState<LibraryLoan | null>(null)
   const [returnSubmitting, setReturnSubmitting] = useState(false)
+  const [returnError, setReturnError] = useState<string | null>(null)
 
   // Diálogo de confirmação de Renovação
   const [loanToRenew, setLoanToRenew] = useState<LibraryLoan | null>(null)
@@ -217,9 +224,16 @@ export function BibliotecaEmprestimosTab({
   const handleConfirmReturn = async () => {
     if (!loanToReturn) return
     setReturnSubmitting(true)
+    setReturnError(null)
     try {
       await returnLibraryLoan(loanToReturn.id)
       setLoanToReturn(null)
+    } catch (err) {
+      setReturnError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Não foi possível registrar a devolução.',
+      )
     } finally {
       setReturnSubmitting(false)
     }
@@ -227,6 +241,7 @@ export function BibliotecaEmprestimosTab({
 
   const handleConfirmRenew = async () => {
     if (!loanToRenew) return
+    setReturnError(null)
     setRenewSubmitting(true)
     try {
       await renewLibraryLoan(loanToRenew.id, librarySettings.renewalDays || 7)
@@ -432,13 +447,15 @@ export function BibliotecaEmprestimosTab({
             </Button>
           )}
 
-          <Button
-            onClick={handleOpenNewLoan}
-            className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-9 gap-1.5 shadow-sm shadow-blue-500/20"
-          >
-            <Plus className="w-4 h-4" />
-            Novo Empréstimo
-          </Button>
+          {currentUser?.role !== 'bibliotecario' && (
+            <Button
+              onClick={handleOpenNewLoan}
+              className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-9 gap-1.5 shadow-sm shadow-blue-500/20"
+            >
+              <Plus className="w-4 h-4" />
+              Novo Empréstimo
+            </Button>
+          )}
         </div>
       </div>
 
@@ -618,15 +635,24 @@ export function BibliotecaEmprestimosTab({
                                 </div>
                               )}
 
-                              <Button
-                                size="sm"
-                                onClick={() => setLoanToReturn(loan)}
-                                className="h-7 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white gap-1 shadow-sm"
-                                title="Registrar devolução"
-                              >
-                                <CheckCircle2 className="w-3 h-3" />
-                                Devolver
-                              </Button>
+                              {canReturnLoan ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => setLoanToReturn(loan)}
+                                  className="h-7 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white gap-1 shadow-sm"
+                                  title="Registrar devolução"
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  Devolver
+                                </Button>
+                              ) : (
+                                <span
+                                  className="text-[11px] text-slate-500 italic"
+                                  title="Somente a equipe da Biblioteca pode registrar devoluções"
+                                >
+                                  Sem permissão
+                                </span>
+                              )}
                             </div>
                           )
                         })()}
@@ -766,6 +792,12 @@ export function BibliotecaEmprestimosTab({
               <p className="text-[11px] text-emerald-400">
                 O exemplar físico retornará imediatamente à disponibilidade do acervo.
               </p>
+              {returnError && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-[11px] flex items-center gap-2">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                  <span>{returnError}</span>
+                </div>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
