@@ -71,7 +71,8 @@ export function BibliotecaEmprestimosTab({
   } = usePortal()
 
   // v0.0.123: bibliotecário também cadastra empréstimos (create liberado pela
-  // migração 0053). Renovar continua oculto (gate na linha das ações).
+  // migração 0053) e renova (update liberado pela migração 0054). Renovação
+  // forçada além do limite continua restrita a root/admin.
   const canForceRenew = currentUser?.role === 'root' || currentUser?.role === 'admin'
   const canManageSettings =
     currentUser?.role === 'root' ||
@@ -574,9 +575,9 @@ export function BibliotecaEmprestimosTab({
                             )
                           }
 
-                          // v0.0.120: bibliotecário só registra devoluções — sem
-                          // renovação (a rota de return no backend rejeitaria).
-                          const canRenew = currentUser?.role !== 'bibliotecario'
+                          // v0.0.124: bibliotecário também renova (update liberado
+                          // pela migração 0054; renovação forçada segue root/admin).
+                          const canRenew = true
                           const check = canRenewLoan(loan)
 
                           return (

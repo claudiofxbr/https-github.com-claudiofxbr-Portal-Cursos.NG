@@ -149,6 +149,10 @@ try {
     try {
       const app = $app
       const colName = String(e.collection.name || '')
+      // v0.0.124: library_loans entra também no UPDATE para registrar a renovação
+      // (mudança em dueDate/renewals/renewalHistory). A devolução não duplica:
+      // ela é filtrada pelo skipUpdate abaixo, pois já grava o próprio evento
+      // (com quem devolveu) na rota /library/loans/return.
       const WATCHED = {
         students: true,
         charges: true,
@@ -163,8 +167,15 @@ try {
         course_enrollments: true,
         certificates: true,
         classes: true,
+        library_loans: true,
       }
       if (!WATCHED[colName]) {
+        return e.next()
+      }
+      // Skip de update: devolução de library_loans (returnedAt preenchido) já
+      // tem evento próprio na rota dedicada de return — não duplicar aqui.
+      const skipUpdate = colName === 'library_loans' && !!String(e.record.get('returnedAt') || '')
+      if (skipUpdate) {
         return e.next()
       }
 

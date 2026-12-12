@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T14:11:46.679Z",
+  "generatedAt": "2026-12-12T14:41:47.961Z",
   "collections": [
     {
       "name": "users",
@@ -2351,7 +2351,7 @@
         "list": "( @request.auth.id != '' && @request.auth.role != 'aluno' ) || @request.auth.studentId != '' && @request.auth.studentId = studentId",
         "view": "( @request.auth.id != '' && @request.auth.role != 'aluno' ) || @request.auth.studentId != '' && @request.auth.studentId = studentId",
         "create": "@request.auth.id != \"\" && (@request.auth.role = 'root' || @request.auth.role = 'admin' || @request.auth.role = 'secretaria' || @request.auth.role = 'financeiro' || @request.auth.role = 'academico' || @request.auth.role = 'matricula' || @request.auth.role = 'coordenador' || @request.auth.role = 'professor' || @request.auth.role = 'bibliotecario')",
-        "update": "@request.auth.id != \"\" && (@request.auth.role = 'root' || @request.auth.role = 'admin' || @request.auth.role = 'secretaria' || @request.auth.role = 'financeiro' || @request.auth.role = 'academico' || @request.auth.role = 'matricula' || @request.auth.role = 'coordenador' || @request.auth.role = 'professor')",
+        "update": "@request.auth.id != \"\" && (@request.auth.role = 'root' || @request.auth.role = 'admin' || @request.auth.role = 'secretaria' || @request.auth.role = 'financeiro' || @request.auth.role = 'academico' || @request.auth.role = 'matricula' || @request.auth.role = 'coordenador' || @request.auth.role = 'professor' || @request.auth.role = 'bibliotecario')",
         "delete": "@request.auth.id != \"\" && (@request.auth.role = 'root' || @request.auth.role = 'admin' || @request.auth.role = 'secretaria' || @request.auth.role = 'financeiro' || @request.auth.role = 'academico' || @request.auth.role = 'matricula' || @request.auth.role = 'coordenador' || @request.auth.role = 'professor')"
       },
       "fields": [
