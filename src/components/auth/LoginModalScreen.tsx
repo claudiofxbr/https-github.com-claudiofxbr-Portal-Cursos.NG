@@ -274,6 +274,7 @@ export function LoginModalScreen() {
       matricula: 'Analista de Matrícula',
       coordenador: 'Coordenador(a) de Curso',
       professor: 'Docente',
+      bibliotecario: 'Bibliotecário(a) Responsável',
       aluno: 'Estudante Regular',
     }
 
@@ -667,6 +668,7 @@ export function LoginModalScreen() {
                             matricula: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
                             coordenador: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
                             professor: 'bg-teal-500/20 text-teal-300 border-teal-500/30',
+                            bibliotecario: 'bg-orange-500/20 text-orange-300 border-orange-500/30',
                             aluno: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
                           }
 
@@ -945,6 +947,7 @@ export function LoginModalScreen() {
                                 <option value="matricula">Matrícula & Admissões</option>
                                 <option value="coordenador">Coordenador de Curso</option>
                                 <option value="professor">Professor(a)</option>
+                                <option value="bibliotecario">Bibliotecário(a)</option>
                                 <option value="aluno">Aluno(a)</option>
                               </select>
                             </div>
@@ -996,7 +999,7 @@ export function LoginModalScreen() {
         <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
           <span className="flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-            Controle de Perfis PDR (9 papéis reais)
+            Controle de Perfis PDR (10 papéis reais)
           </span>
           <span>Autenticação Integrada PocketBase</span>
         </div>

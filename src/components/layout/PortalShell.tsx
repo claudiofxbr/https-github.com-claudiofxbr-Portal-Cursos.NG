@@ -88,6 +88,7 @@ export function PortalShell({
     matricula: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30',
     coordenador: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
     professor: 'bg-teal-500/10 text-teal-400 border-teal-500/30',
+    bibliotecario: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
     aluno: 'bg-slate-500/10 text-slate-400 border-slate-500/30',
   }
 

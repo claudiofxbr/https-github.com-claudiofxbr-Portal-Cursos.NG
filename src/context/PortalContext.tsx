@@ -886,6 +886,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       matricula: 'Analista de Matrícula',
       coordenador: 'Coordenador(a) de Curso',
       professor: 'Docente Permanente',
+      bibliotecario: 'Bibliotecário(a) Responsável',
       aluno: 'Aluno(a) Regular',
     }
 

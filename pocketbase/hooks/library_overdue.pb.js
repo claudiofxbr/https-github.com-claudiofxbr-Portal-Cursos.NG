@@ -394,8 +394,9 @@ routerAdd(
   '/backend/v1/library/notify-overdue',
   (e) => {
     // Gate de papel (inline: nada de topo entra no callback do routerAdd).
-    // Permitidos: root, admin e a equipe da Biblioteca (perfil secretaria, o mesmo
-    // que o módulo Biblioteca libera em portalMockData.ts).
+    // Permitidos: root, admin e a equipe da Biblioteca (perfil secretaria e o
+    // papel bibliotecario criado para o módulo — mesmos papéis liberados no
+    // módulo Biblioteca em portalMockData.ts).
     const callerRole = (function () {
       try {
         return String(e.auth ? e.auth.getString('role') : '').toLowerCase()
@@ -403,7 +404,7 @@ routerAdd(
         return ''
       }
     })()
-    const libraryRoles = ['root', 'admin', 'secretaria']
+    const libraryRoles = ['root', 'admin', 'secretaria', 'bibliotecario']
     if (libraryRoles.indexOf(callerRole) === -1) {
       return e.json(403, { error: 'Acesso restrito à equipe da Biblioteca.' })
     }

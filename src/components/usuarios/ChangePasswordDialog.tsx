@@ -33,6 +33,7 @@ const ROLE_LABELS: Record<string, string> = {
   matricula: 'Analista de Matrículas',
   coordenador: 'Coordenador(a) de Curso',
   professor: 'Docente Permanente',
+  bibliotecario: 'Bibliotecário(a) Responsável',
   aluno: 'Aluno(a) Regular',
 }
 
@@ -45,6 +46,7 @@ const ROLE_BADGE_STYLES: Partial<Record<UserRole, string>> = {
   matricula: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30',
   coordenador: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30',
   professor: 'bg-slate-500/15 text-slate-300 border border-slate-500/30',
+  bibliotecario: 'bg-orange-500/15 text-orange-300 border border-orange-500/30',
   aluno: 'bg-teal-500/15 text-teal-300 border border-teal-500/30',
 }
 

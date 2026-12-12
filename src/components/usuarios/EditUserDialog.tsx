@@ -40,6 +40,7 @@ const USER_ROLES = [
   { value: 'matricula', label: 'Matrícula' },
   { value: 'coordenador', label: 'Coordenador' },
   { value: 'professor', label: 'Professor' },
+  { value: 'bibliotecario', label: 'Bibliotecário' },
   { value: 'aluno', label: 'Aluno' },
 ] as const
 

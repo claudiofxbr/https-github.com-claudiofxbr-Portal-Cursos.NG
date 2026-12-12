@@ -124,6 +124,7 @@ routerAdd('POST', '/backend/v1/users/update', (e) => {
     matricula: true,
     coordenador: true,
     professor: true,
+    bibliotecario: true,
     aluno: true,
   }
   const VALID_STATUS = { ativo: true, inativo: true, bloqueado: true }

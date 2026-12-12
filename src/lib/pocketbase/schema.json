@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T12:53:07.830Z",
+  "generatedAt": "2026-12-12T13:03:30.676Z",
   "collections": [
     {
       "name": "users",
@@ -52,7 +52,8 @@
             "matricula",
             "coordenador",
             "professor",
-            "aluno"
+            "aluno",
+            "bibliotecario"
           ]
         },
         {

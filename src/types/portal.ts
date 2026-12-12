@@ -7,6 +7,7 @@ export type UserRole =
   | 'matricula'
   | 'coordenador'
   | 'professor'
+  | 'bibliotecario'
   | 'aluno'
 
 export interface UserAccount {

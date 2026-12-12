@@ -73,6 +73,11 @@ const ROLE_OPTIONS: { role: UserRole; label: string; desc: string }[] = [
     desc: 'Consulta de cursos, chamados prediais e diários',
   },
   {
+    role: 'bibliotecario',
+    label: 'Bibliotecário(a) Responsável',
+    desc: 'Gestão do módulo Biblioteca: acervo, empréstimos e avisos de atraso',
+  },
+  {
     role: 'aluno',
     label: 'Aluno(a) Regular',
     desc: 'Consulta de disciplinas, visualização de cobranças próprias',

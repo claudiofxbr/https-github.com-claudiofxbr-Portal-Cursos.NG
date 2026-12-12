@@ -31,6 +31,7 @@ export const MODULE_PERMISSIONS: ModulePermission[] = [
       'matricula',
       'coordenador',
       'professor',
+      'bibliotecario',
       'aluno',
     ],
   },
@@ -91,7 +92,7 @@ export const MODULE_PERMISSIONS: ModulePermission[] = [
     label: 'Biblioteca & Acervo',
     description: 'Gestão do acervo de obras, controle de exemplares e empréstimos a alunos',
     icon: 'Library',
-    requiredRoles: ['root', 'admin', 'secretaria'],
+    requiredRoles: ['root', 'admin', 'secretaria', 'bibliotecario'],
   },
   {
     key: 'gestao_inscricoes',
@@ -232,6 +233,16 @@ export const MODULE_PERMISSIONS: ModulePermission[] = [
 ]
 
 export const DEMO_ACCOUNTS: UserAccount[] = [
+  {
+    id: 'demo-bibliotecario',
+    name: 'Cecília Andrade',
+    email: 'bibliotecario@portalcursos.ng',
+    role: 'bibliotecario',
+    roleTitle: 'Bibliotecário(a) Responsável',
+    department: 'Biblioteca Universitária',
+    status: 'ativo',
+    avatar: 'https://img.usecurling.com/ppl/thumbnail?seed=12',
+  },
   {
     id: 'user-root',
     name: 'Carlos Root Andrade',
