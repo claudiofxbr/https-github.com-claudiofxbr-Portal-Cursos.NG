@@ -39,6 +39,9 @@ try {
     try {
       const app = $app
       const colName = String(e.collection.name || '')
+      // library_loans entra apenas no CREATE: update de empréstimos (devolução/
+      // renovação) já grava o próprio evento pela rota dedicada de return e
+      // delete não é auditado — evitaria eventos duplicados na listagem.
       const WATCHED = {
         students: true,
         charges: true,
@@ -53,6 +56,7 @@ try {
         course_enrollments: true,
         certificates: true,
         classes: true,
+        library_loans: true,
       }
       if (!WATCHED[colName]) {
         return e.next()
@@ -406,6 +410,7 @@ routerAdd('GET', '/backend/v1/data/audit', (e) => {
     course_enrollments: true,
     certificates: true,
     classes: true,
+    library_loans: true,
   }
 
   const filters = []

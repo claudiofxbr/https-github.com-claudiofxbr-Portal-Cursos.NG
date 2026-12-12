@@ -70,13 +70,14 @@ export function BibliotecaEmprestimosTab({
     renewLibraryLoan,
   } = usePortal()
 
-  const isBibliotecario = currentUser?.role === 'bibliotecario'
+  // v0.0.123: bibliotecário também cadastra empréstimos (create liberado pela
+  // migração 0053). Renovar continua oculto (gate na linha das ações).
   const canForceRenew = currentUser?.role === 'root' || currentUser?.role === 'admin'
   const canManageSettings =
     currentUser?.role === 'root' ||
     currentUser?.role === 'admin' ||
     currentUser?.role === 'secretaria'
-  const canCreateLoan = !isBibliotecario
+  const canCreateLoan = true
 
   // Modal de Configurações da Biblioteca
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)

@@ -63,6 +63,7 @@ const COLLECTION_LABELS: Record<string, string> = {
   course_enrollments: 'Matrículas',
   certificates: 'Certificados',
   classes: 'Turmas',
+  library_loans: 'Empréstimos',
 }
 
 const COLLECTION_BADGE_STYLES: Record<string, string> = {
@@ -79,6 +80,7 @@ const COLLECTION_BADGE_STYLES: Record<string, string> = {
   course_enrollments: 'bg-cyan-100 text-cyan-800 border-cyan-200',
   certificates: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   classes: 'bg-slate-100 text-slate-700 border-slate-200',
+  library_loans: 'bg-blue-100 text-blue-800 border-blue-200',
 }
 
 const ACTION_LABELS: Record<DataAuditAction, string> = {
