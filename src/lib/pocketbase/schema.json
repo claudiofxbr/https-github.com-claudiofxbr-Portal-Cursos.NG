@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T14:41:47.961Z",
+  "generatedAt": "2026-12-12T15:26:49.831Z",
   "collections": [
     {
       "name": "users",
@@ -7,7 +7,7 @@
       "apiRules": {
         "list": "@request.auth.id != ''",
         "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != '' && @request.auth.role != 'aluno'",
+        "create": "(role = \"aluno\" && status = \"ativo\") || (@request.auth.id != \"\" && @request.auth.role != \"aluno\")",
         "update": "@request.auth.id != ''",
         "delete": "id = @request.auth.id"
       },

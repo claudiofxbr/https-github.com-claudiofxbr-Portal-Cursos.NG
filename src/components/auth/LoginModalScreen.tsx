@@ -117,7 +117,7 @@ export function LoginModalScreen() {
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regPassword, setRegPassword] = useState('')
-  const [regRole, setRegRole] = useState<UserRole>('secretaria') // 'root' não é ofertado no cadastro público
+  // v0.0.125: cadastro público cria SOMENTE conta de aluno — sem seletor de perfil
   const [regDept, setRegDept] = useState('')
   const [regSuccess, setRegSuccess] = useState(false)
   const [regError, setRegError] = useState<string | null>(null)
@@ -279,12 +279,16 @@ export function LoginModalScreen() {
     }
 
     try {
+      // Cadastro PÚBLICO: papel e status são fixos — 'aluno' e 'ativo'.
+      // Papel de equipe só é criado pela tela Usuários & Equipe, por root/admin
+      // já autenticado (a createRule do backend também impõe role="aluno" e
+      // status="ativo" em qualquer pedido não autenticado).
       const created = await createUser(
         {
           name: regName.trim(),
           email: regEmail.trim(),
-          role: regRole,
-          roleTitle: roleTitles[regRole],
+          role: 'aluno',
+          roleTitle: roleTitles['aluno'],
           department: regDept.trim() || 'Departamento Acadêmico',
           status: 'ativo',
         },
@@ -932,24 +936,15 @@ export function LoginModalScreen() {
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1.5">
                               <label className="text-xs font-medium text-slate-300">
-                                Perfil de Acesso (RBAC)
+                                Perfil de Acesso
                               </label>
-                              <select
-                                value={regRole}
-                                disabled={isSubmitting}
-                                onChange={(e) => setRegRole(e.target.value as UserRole)}
-                                className="w-full h-9 rounded-md bg-slate-900 border border-slate-700 text-white text-xs px-3 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                              >
-                                <option value="admin">Administrador Geral</option>
-                                <option value="secretaria">Secretaria Acadêmica</option>
-                                <option value="financeiro">Financeiro / Tesouraria</option>
-                                <option value="academico">Pró-Reitoria Acadêmica</option>
-                                <option value="matricula">Matrícula & Admissões</option>
-                                <option value="coordenador">Coordenador de Curso</option>
-                                <option value="professor">Professor(a)</option>
-                                <option value="bibliotecario">Bibliotecário(a)</option>
-                                <option value="aluno">Aluno(a)</option>
-                              </select>
+                              <div className="w-full h-9 rounded-md bg-slate-900/60 border border-slate-800 text-slate-300 text-xs px-3 flex items-center">
+                                Aluno(a) — auto-atendimento
+                              </div>
+                              <p className="text-[10px] text-slate-500">
+                                Perfis de equipe (bibliotecário, professor, secretaria…) são criados
+                                pela área Usuários &amp; Equipe, por um administrador.
+                              </p>
                             </div>
 
                             <div className="space-y-1.5">
