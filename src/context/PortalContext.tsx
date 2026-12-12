@@ -713,7 +713,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const unlockGate = (code: string): boolean => {
     if (isGateLockedOut) return false
 
+    // Submissão vazia não é tentativa incorreta de código: sinaliza erro sem
+    // somar no contador de falhas do portão (código INCORRETO continua contando).
     const cleanInput = code.trim().toUpperCase()
+    if (!cleanInput) {
+      return false
+    }
+
     if (cleanInput === PORTAL_GATE_PASSCODE) {
       setIsGateUnlocked(true)
       setGateLock(UNLOCKED_LOCK)
@@ -753,13 +759,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     const clean = email.trim().toLowerCase()
     const pass = password || ''
 
+    // Validação de campo vazio NÃO é tentativa de autenticação: não soma no
+    // contador de falhas nem ativa o bloqueio local (bug: submissão vazia
+    // chegava a 4/4 e travava a tela sem nenhum request ao servidor).
     if (!clean || !pass) {
-      const nextAttempts = loginAttempts + 1
-      if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
-        setLoginLock({ attempts: nextAttempts, lockedUntil: Date.now() + LOGIN_LOCKOUT_MS })
-      } else {
-        setLoginLock({ attempts: nextAttempts, lockedUntil: 0 })
-      }
       return { ok: false, message: 'Informe e-mail e senha para entrar.' }
     }
 
