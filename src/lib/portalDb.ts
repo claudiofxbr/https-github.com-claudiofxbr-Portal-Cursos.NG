@@ -420,15 +420,15 @@ export const COLLECTIONS = {
   users: 'users',
 } as const
 
+// Senha padrão dos 9 usuários demo na coleção users do PocketBase
+export const DEMO_USER_PASSWORD = 'Portal#2025'
+
 // Conta compartilhada de serviço usada como fallback apenas quando não há
 // usuário real autenticado no PocketBase (ex.: boot inicial antes do login).
 const SERVICE_AUTH = {
   identity: 'portal@portalcursos.ng',
-  password: 'PortalCursos#2025',
+  password: DEMO_USER_PASSWORD,
 }
-
-// Senha padrão dos 9 usuários demo na coleção users do PocketBase
-export const DEMO_USER_PASSWORD = 'Portal#2025'
 
 // URL pública de um arquivo armazenado no PocketBase.
 export function pbFileUrl(collection: string, recordId: string, filename: string): string {
