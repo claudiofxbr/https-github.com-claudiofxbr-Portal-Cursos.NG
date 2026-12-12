@@ -448,19 +448,62 @@ export function pbFileUrl(collection: string, recordId: string, filename: string
   return `${base}/api/files/${collection}/${recordId}/${encodeURIComponent(filename)}`
 }
 
+// A auth collection `users` oculta o campo `email` em leituras de não
+// superusuário quando o registro tem emailVisibility = false (padrão das
+// contas demo). O espelho legado app_users guarda o MESMO e-mail como campo
+// comum visível — é a fonte de reconciliação do e-mail real por nome.
+// Retorna null quando o espelho está vazio ou ilegível.
+async function fetchEmailsByNameMirror(): Promise<Map<string, string> | null> {
+  try {
+    const rows = await pb.collection(COLLECTIONS.appUsers).getFullList({ sort: 'name' })
+    const byName = new Map<string, string>()
+    for (const row of rows) {
+      const email = String(row?.email || '').trim()
+      const name = String(row?.name || '')
+        .trim()
+        .toLowerCase()
+      if (email && name) byName.set(name, email)
+    }
+    return byName.size > 0 ? byName : null
+  } catch {
+    return null
+  }
+}
+
 // Contas reais e ativas da collection `users` para a aba de contas da tela de
 // login. Mesma leitura da listagem de Usuários & Equipe (getFullList em users,
 // mapeamento mapAuthUser), filtrando status = "ativo" e apenas a conta de
 // serviço dedicada svc@portalcursos.ng — nunca portal@ nem outros usuários.
+// O e-mail real de cada conta é reconciliado (emailVisibility esconde o campo
+// na auth collection): prevalece o e-mail visível no próprio registro; na
+// falta dele, o e-mail homônimo do espelho app_users e, por último, o da lista
+// demo estática. Contas sem e-mail resolvível são OCULTADAS — um card sem
+// e-mail não consegue autenticar (bug: preenchia só a senha e o clique em
+// "Entrar no Portal" caía na validação "Informe e-mail e senha").
 // Retorna null quando a leitura do banco falha (a tela decide o fallback).
 export async function fetchLoginAccounts(): Promise<UserAccount[] | null> {
   try {
     await ensureAuth()
-    const authUsers = await pb.collection('users').getFullList({ sort: 'name' })
-    return authUsers
+    const [authUsers, mirror] = await Promise.all([
+      pb.collection('users').getFullList({ sort: 'name' }),
+      fetchEmailsByNameMirror(),
+    ])
+    const merged = authUsers
       .filter((u) => u.email !== SERVICE_ACCOUNT_EMAIL)
       .map((u) => mapAuthUser(u as unknown as AnyRec))
       .filter((u) => u.status === 'ativo')
+      .map((u) => {
+        const visibleEmail = u.email.trim()
+        if (visibleEmail) return u
+        const nameKey = u.name.trim().toLowerCase()
+        const mirrorEmail = mirror?.get(nameKey) || ''
+        const demoEmail =
+          DEMO_ACCOUNTS.find((d) => d.name.trim().toLowerCase() === nameKey)?.email || ''
+        const email = mirrorEmail || demoEmail
+        return email ? { ...u, email } : u
+      })
+      .filter((u) => u.email.trim() !== '')
+    return merged.length > 0 ? merged : null
   } catch (err) {
     console.warn('[portalDb] falha ao carregar contas para a tela de login:', err)
     return null

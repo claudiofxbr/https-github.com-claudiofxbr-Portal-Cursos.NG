@@ -273,15 +273,29 @@ export function LoginModalScreen() {
     }
   }
 
-  // Preenche o formulário e opcionalmente já submete o login da conta demo
-  const handleSelectDemoAccount = async (demoEmail: string) => {
+  // Preenche o formulário e opcionalmente já submete o login da conta demo.
+  // O e-mail REAL da conta selecionada e a senha demo vão para os dois campos
+  // NO MESMO evento (bug: card com e-mail oculto pelo PocketBase preenchia só
+  // a senha e a submissão caía na validação "Informe e-mail e senha"). Sem
+  // e-mail resolvível o clique NÃO submete nada — nem incrementa o contador
+  // de falhas: apenas orienta o usuário.
+  const handleSelectDemoAccount = async (account: UserAccount) => {
     if (isLoginLockedOut || isSubmitting) return
+    const demoEmail = account.email.trim()
     setEmail(demoEmail)
     setPassword(DEMO_USER_PASSWORD)
     setActiveTab('login')
-    setIsSubmitting(true)
     setErrorMessage(null)
     setDemoPasswordHint(false)
+
+    if (!demoEmail) {
+      setErrorMessage(
+        'Não foi possível identificar o e-mail desta conta. Use "Preencher" ou digite o e-mail manualmente.',
+      )
+      return
+    }
+
+    setIsSubmitting(true)
 
     try {
       const result = await login(demoEmail, DEMO_USER_PASSWORD)
@@ -304,11 +318,22 @@ export function LoginModalScreen() {
     }
   }
 
-  const handleFillDemoOnly = (demoEmail: string, e: React.MouseEvent) => {
+  const handleFillDemoOnly = (account: UserAccount, e: React.MouseEvent) => {
     e.stopPropagation()
+    const demoEmail = account.email.trim()
+    // E-mail e senha no MESMO evento (mesma fonte de dados do card). Sem
+    // e-mail resolvível, não limpa o formulário — apenas orienta.
+    if (!demoEmail) {
+      setErrorMessage(
+        'E-mail desta conta não está visível no servidor. Digite-o manualmente para entrar.',
+      )
+      return
+    }
     setEmail(demoEmail)
     setPassword(DEMO_USER_PASSWORD)
     setActiveTab('login')
+    setErrorMessage(null)
+    setDemoPasswordHint(false)
     setCopiedAccount(demoEmail)
     setTimeout(() => setCopiedAccount(null), 2000)
   }
@@ -774,7 +799,7 @@ export function LoginModalScreen() {
                           return (
                             <div
                               key={account.id}
-                              onClick={() => handleSelectDemoAccount(account.email)}
+                              onClick={() => handleSelectDemoAccount(account)}
                               className={`group text-left p-3 rounded-lg border border-slate-800 bg-slate-900/60 hover:bg-slate-800 hover:border-blue-500/50 transition-all flex flex-col justify-between gap-2.5 relative cursor-pointer focus-within:ring-2 focus-within:ring-blue-500 ${
                                 isLoginLockedOut || isSubmitting
                                   ? 'opacity-60 cursor-not-allowed'
@@ -805,7 +830,13 @@ export function LoginModalScreen() {
 
                               <div className="space-y-1 bg-slate-950/60 p-2 rounded border border-slate-800/80 text-[11px]">
                                 <div className="flex items-center justify-between text-slate-300 font-mono truncate">
-                                  <span className="truncate">{account.email}</span>
+                                  {account.email ? (
+                                    <span className="truncate">{account.email}</span>
+                                  ) : (
+                                    <span className="truncate text-amber-400/80">
+                                      e-mail não disponível — digite-o manualmente
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="flex items-center justify-between text-slate-400 font-mono">
                                   <span>Senha demo:</span>
@@ -822,7 +853,7 @@ export function LoginModalScreen() {
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={(e) => handleFillDemoOnly(account.email, e)}
+                                  onClick={(e) => handleFillDemoOnly(account, e)}
                                   className="text-[10px] text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2 py-1 rounded flex items-center gap-1 transition-colors"
                                   title="Preencher e-mail e senha no formulário"
                                 >
