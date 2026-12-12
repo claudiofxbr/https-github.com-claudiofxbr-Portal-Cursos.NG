@@ -389,121 +389,139 @@ onRecordAfterUpdateSuccess((e) => {
 // 3. Rota HTTP sob demanda para o painel / testes
 // POST /backend/v1/library/notify-overdue
 // -------------------------------------------------------------
-routerAdd('POST', '/backend/v1/library/notify-overdue', (e) => {
-  try {
-    const app = $app
-    const now = new Date()
-    const todayIso = now.toISOString().slice(0, 10)
-    const nowFullIso = now.toISOString()
+routerAdd(
+  'POST',
+  '/backend/v1/library/notify-overdue',
+  (e) => {
+    // Gate de papel (inline: nada de topo entra no callback do routerAdd).
+    // Permitidos: root, admin e a equipe da Biblioteca (perfil secretaria, o mesmo
+    // que o módulo Biblioteca libera em portalMockData.ts).
+    const callerRole = (function () {
+      try {
+        return String(e.auth ? e.auth.getString('role') : '').toLowerCase()
+      } catch (_) {
+        return ''
+      }
+    })()
+    const libraryRoles = ['root', 'admin', 'secretaria']
+    if (libraryRoles.indexOf(callerRole) === -1) {
+      return e.json(403, { error: 'Acesso restrito à equipe da Biblioteca.' })
+    }
 
-    let maxRenewals = 2
-    let libraryEmail = 'biblioteca@portalcursos.ng'
     try {
-      const list = app.findRecordsByFilter('library_settings', 'id != ""', '-created', 1, 0)
-      if (list && list.length > 0) {
-        const email = list[0].getString('libraryEmail')
-        if (email && email.trim().length > 0) libraryEmail = email.trim()
-        const mr = list[0].getInt('maxRenewals')
-        if (mr !== undefined && mr !== null) maxRenewals = mr
-      }
-    } catch (_) {}
+      const app = $app
+      const now = new Date()
+      const todayIso = now.toISOString().slice(0, 10)
+      const nowFullIso = now.toISOString()
 
-    const overdueLoans = app.findRecordsByFilter(
-      'library_loans',
-      `returnedAt = "" && dueDate < "${todayIso}"`,
-      'dueDate',
-      200,
-      0,
-    )
-
-    let sentCount = 0
-    let skippedCount = 0
-    const details = []
-
-    const senderAddress = app.settings().meta.senderAddress || libraryEmail
-    const senderName = app.settings().meta.senderName || 'Biblioteca PortalCursos.NG'
-
-    for (let i = 0; i < overdueLoans.length; i++) {
-      const loan = overdueLoans[i]
-      const loanId = loan.id
-      const lastNotified = loan.getString('lastOverdueNotifiedAt') || ''
-
-      if (lastNotified.startsWith(todayIso)) {
-        skippedCount++
-        details.push({ loanId, status: 'skipped_already_notified_today', lastNotified })
-        continue
-      }
-
-      const studentId = loan.getString('studentId')
-      let studentName = loan.getString('studentName') || 'Aluno'
-      let bookTitle = loan.getString('bookTitle') || 'Obra da Biblioteca'
-      const dueDate = loan.getString('dueDate')
-
-      let studentEmail = ''
+      let maxRenewals = 2
+      let libraryEmail = 'biblioteca@portalcursos.ng'
       try {
-        if (studentId) {
-          const student = app.findRecordById('students', studentId)
-          if (student) {
-            studentEmail = student.getString('email')
-            const fn = student.getString('fullName')
-            if (fn) studentName = fn
-          }
+        const list = app.findRecordsByFilter('library_settings', 'id != ""', '-created', 1, 0)
+        if (list && list.length > 0) {
+          const email = list[0].getString('libraryEmail')
+          if (email && email.trim().length > 0) libraryEmail = email.trim()
+          const mr = list[0].getInt('maxRenewals')
+          if (mr !== undefined && mr !== null) maxRenewals = mr
         }
       } catch (_) {}
 
-      if (!studentEmail) {
+      const overdueLoans = app.findRecordsByFilter(
+        'library_loans',
+        `returnedAt = "" && dueDate < "${todayIso}"`,
+        'dueDate',
+        200,
+        0,
+      )
+
+      let sentCount = 0
+      let skippedCount = 0
+      const details = []
+
+      const senderAddress = app.settings().meta.senderAddress || libraryEmail
+      const senderName = app.settings().meta.senderName || 'Biblioteca PortalCursos.NG'
+
+      for (let i = 0; i < overdueLoans.length; i++) {
+        const loan = overdueLoans[i]
+        const loanId = loan.id
+        const lastNotified = loan.getString('lastOverdueNotifiedAt') || ''
+
+        if (lastNotified.startsWith(todayIso)) {
+          skippedCount++
+          details.push({ loanId, status: 'skipped_already_notified_today', lastNotified })
+          continue
+        }
+
+        const studentId = loan.getString('studentId')
+        let studentName = loan.getString('studentName') || 'Aluno'
+        let bookTitle = loan.getString('bookTitle') || 'Obra da Biblioteca'
+        const dueDate = loan.getString('dueDate')
+
+        let studentEmail = ''
         try {
-          const userList = app.findRecordsByFilter(
-            'users',
-            `studentId = "${studentId}" || email = "aluno@portalcursos.ng"`,
-            '-created',
-            1,
-            0,
-          )
-          if (userList.length > 0) studentEmail = userList[0].getString('email')
-        } catch (_) {}
-      }
-
-      let bookAuthor = ''
-      try {
-        const bookId = loan.getString('bookId')
-        if (bookId) {
-          const book = app.findRecordById('library_books', bookId)
-          if (book) {
-            bookAuthor = book.getString('author')
-            const bt = book.getString('title')
-            if (bt) bookTitle = bt
+          if (studentId) {
+            const student = app.findRecordById('students', studentId)
+            if (student) {
+              studentEmail = student.getString('email')
+              const fn = student.getString('fullName')
+              if (fn) studentName = fn
+            }
           }
+        } catch (_) {}
+
+        if (!studentEmail) {
+          try {
+            const userList = app.findRecordsByFilter(
+              'users',
+              `studentId = "${studentId}" || email = "aluno@portalcursos.ng"`,
+              '-created',
+              1,
+              0,
+            )
+            if (userList.length > 0) studentEmail = userList[0].getString('email')
+          } catch (_) {}
         }
-      } catch (_) {}
 
-      let daysOverdue = 1
-      try {
-        const dueT = new Date(dueDate + 'T00:00:00Z').getTime()
-        const todayT = new Date(todayIso + 'T00:00:00Z').getTime()
-        daysOverdue = Math.max(1, Math.floor((todayT - dueT) / (1000 * 60 * 60 * 24)))
-      } catch (_) {}
+        let bookAuthor = ''
+        try {
+          const bookId = loan.getString('bookId')
+          if (bookId) {
+            const book = app.findRecordById('library_books', bookId)
+            if (book) {
+              bookAuthor = book.getString('author')
+              const bt = book.getString('title')
+              if (bt) bookTitle = bt
+            }
+          }
+        } catch (_) {}
 
-      let dueDateBr = dueDate
-      const parts = dueDate.slice(0, 10).split('-')
-      if (parts.length === 3) dueDateBr = parts[2] + '/' + parts[1] + '/' + parts[0]
+        let daysOverdue = 1
+        try {
+          const dueT = new Date(dueDate + 'T00:00:00Z').getTime()
+          const todayT = new Date(todayIso + 'T00:00:00Z').getTime()
+          daysOverdue = Math.max(1, Math.floor((todayT - dueT) / (1000 * 60 * 60 * 24)))
+        } catch (_) {}
 
-      const recipients = []
-      if (studentEmail && studentEmail.includes('@')) {
-        recipients.push({ address: studentEmail.trim(), name: studentName })
-      }
-      if (libraryEmail && libraryEmail.includes('@')) {
-        recipients.push({ address: libraryEmail.trim(), name: 'Biblioteca PortalCursos.NG' })
-      }
+        let dueDateBr = dueDate
+        const parts = dueDate.slice(0, 10).split('-')
+        if (parts.length === 3) dueDateBr = parts[2] + '/' + parts[1] + '/' + parts[0]
 
-      if (recipients.length === 0) {
-        skippedCount++
-        details.push({ loanId, status: 'skipped_no_recipients' })
-        continue
-      }
+        const recipients = []
+        if (studentEmail && studentEmail.includes('@')) {
+          recipients.push({ address: studentEmail.trim(), name: studentName })
+        }
+        if (libraryEmail && libraryEmail.includes('@')) {
+          recipients.push({ address: libraryEmail.trim(), name: 'Biblioteca PortalCursos.NG' })
+        }
 
-      const emailSubject = `[Aviso de Atraso] Devolução de "${bookTitle}" pendente na Biblioteca`
-      const emailHtml = `
+        if (recipients.length === 0) {
+          skippedCount++
+          details.push({ loanId, status: 'skipped_no_recipients' })
+          continue
+        }
+
+        const emailSubject = `[Aviso de Atraso] Devolução de "${bookTitle}" pendente na Biblioteca`
+        const emailHtml = `
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head><meta charset="UTF-8"><title>Aviso de Atraso - Biblioteca</title></head>
@@ -550,41 +568,43 @@ routerAdd('POST', '/backend/v1/library/notify-overdue', (e) => {
 </body>
 </html>`
 
-      let sentOk = false
-      try {
-        const mailer = app.newMailClient()
-        const message = new MailerMessage({
-          from: { address: senderAddress, name: senderName },
-          to: recipients,
-          subject: emailSubject,
-          html: emailHtml,
+        let sentOk = false
+        try {
+          const mailer = app.newMailClient()
+          const message = new MailerMessage({
+            from: { address: senderAddress, name: senderName },
+            to: recipients,
+            subject: emailSubject,
+            html: emailHtml,
+          })
+          mailer.send(message)
+          sentOk = true
+          sentCount++
+          loan.set('lastOverdueNotifiedAt', nowFullIso)
+          app.save(loan)
+        } catch (err) {
+          console.error(`[LibraryEmail] [API] Erro ao enviar para ${loanId}:`, err)
+        }
+
+        details.push({
+          loanId,
+          studentName,
+          recipients: recipients.map((r) => r.address),
+          sent: sentOk,
         })
-        mailer.send(message)
-        sentOk = true
-        sentCount++
-        loan.set('lastOverdueNotifiedAt', nowFullIso)
-        app.save(loan)
-      } catch (err) {
-        console.error(`[LibraryEmail] [API] Erro ao enviar para ${loanId}:`, err)
       }
 
-      details.push({
-        loanId,
-        studentName,
-        recipients: recipients.map((r) => r.address),
-        sent: sentOk,
+      return e.json(200, {
+        success: true,
+        overdueCount: overdueLoans.length,
+        sentCount,
+        skippedCount,
+        details,
       })
+    } catch (err) {
+      console.error('[LibraryEmail] [API] Erro interno:', err)
+      return e.json(500, { success: false, error: String(err) })
     }
-
-    return e.json(200, {
-      success: true,
-      overdueCount: overdueLoans.length,
-      sentCount,
-      skippedCount,
-      details,
-    })
-  } catch (err) {
-    console.error('[LibraryEmail] [API] Erro interno:', err)
-    return e.json(500, { success: false, error: String(err) })
-  }
-})
+  },
+  $apis.requireAuth(),
+)
