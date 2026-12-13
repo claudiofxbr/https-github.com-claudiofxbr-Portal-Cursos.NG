@@ -217,6 +217,14 @@ export const MODULE_PERMISSIONS: ModulePermission[] = [
     requiredRoles: ['root'],
   },
   {
+    key: 'root_usuarios',
+    label: 'Gestão de Usuários (Root)',
+    description:
+      'Painel exclusivo do root: alterar papel, status e vínculo de aluno de qualquer conta',
+    icon: 'Crown',
+    requiredRoles: ['root'],
+  },
+  {
     key: 'minhas_notas',
     label: 'Minhas Notas e Frequência',
     description: 'Boletim acadêmico, notas por disciplina, faltas e percentual de frequência',
@@ -321,11 +329,11 @@ export const DEMO_ACCOUNTS: UserAccount[] = [
     roleTitle: 'Analista de Matrículas e Documentação',
     department: 'Admissões & Vestibular',
     avatar: 'https://img.usecurling.com/ppl/medium?gender=female&seed=106',
-    cpf: '567.890.123-45',
+    cpf: '456.789.012-34',
     phone: '(11) 94321-0987',
     status: 'ativo',
-    createdAt: '2023-05-18',
-    lastAccess: 'Hoje às 08:30',
+    createdAt: '2023-04-18',
+    lastAccess: 'Hoje às 08:50',
   },
   {
     id: 'user-coordenador',
@@ -333,6 +341,7 @@ export const DEMO_ACCOUNTS: UserAccount[] = [
     email: 'coordenador@portalcursos.ng',
     role: 'coordenador',
     roleTitle: 'Coordenadora de Engenharia de Software',
+>>>>>>>
     department: 'Faculdade de Tecnologia & Engenharias',
     avatar: 'https://img.usecurling.com/ppl/medium?gender=female&seed=107',
     cpf: '678.901.234-56',

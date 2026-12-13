@@ -815,6 +815,87 @@ export async function revokeUserSessions(
   }
 }
 
+// ------------- Administração Root de usuários (gestão exclusiva do root) -----
+
+/** Linha do painel root: usuário + data da última atualização (autodate `updated`). */
+export interface RootUserRow extends UserAccount {
+  updated?: string
+}
+
+export interface RootUserListPage {
+  items: RootUserRow[]
+  totalItems: number
+  page: number
+  perPage: number
+}
+
+export interface RootUserListFilter {
+  page?: number
+  perPage?: number
+  search?: string
+  role?: string
+  status?: string
+}
+
+// Listagem PAGINADA de TODOS os usuários da collection users para o painel
+// exclusivo do root. Mesmos mecanismos da listagem de Usuários & Equipe:
+// leitura em users + reconciliação do e-mail pelo espelho app_users
+// (emailVisibility esconde o campo nas contas demo). Filtra a conta de
+// serviço svc@ (SERVICE_ACCOUNT_EMAIL). Erros PROPAGAM — o painel exibe o
+// erro real do servidor em vez de lista vazia silenciosa.
+export async function fetchAllUsersForRoot(
+  filter: RootUserListFilter = {},
+): Promise<RootUserListPage> {
+  await ensureAuth()
+  const conds: string[] = []
+  const search = (filter.search || '').trim()
+  if (search) {
+    const esc = search.replace(/"/g, '\\"')
+    conds.push(`(name ~ "${esc}" || email ~ "${esc}")`)
+  }
+  if (filter.role) conds.push(`role = "${filter.role}"`)
+  if (filter.status) conds.push(`status = "${filter.status}"`)
+  const list = await pb
+    .collection(COLLECTIONS.users)
+    .getList(filter.page || 1, filter.perPage || 15, {
+      sort: '-created',
+      filter: conds.join(' && '),
+    })
+  const mirror = await fetchEmailsByNameMirror()
+  const items: RootUserRow[] = list.items
+    .filter((u) => u.email !== SERVICE_ACCOUNT_EMAIL)
+    .map((u) => {
+      const mapped = mapAuthUser(u as unknown as AnyRec)
+      const visibleEmail = mapped.email.trim()
+      let withEmail = mapped
+      if (!visibleEmail) {
+        const nameKey = mapped.name.trim().toLowerCase()
+        const mirrorEmail =
+          mirror?.get(nameKey) ||
+          DEMO_ACCOUNTS.find((d) => d.name.trim().toLowerCase() === nameKey)?.email ||
+          ''
+        if (mirrorEmail) withEmail = { ...mapped, email: mirrorEmail }
+      }
+      return { ...withEmail, updated: String((u as unknown as AnyRec).updated || '') }
+    })
+  return { items, totalItems: list.totalItems, page: list.page, perPage: list.perPage }
+}
+
+// Altera o vínculo de aluno (studentId) de um usuário DIRETAMENTE pela API de
+// registros, com a SESSÃO DO ROOT LOGADO (a regra de update da collection e a
+// guarda users_avatar_guard permitem root). Nada aqui usa a conta de serviço.
+// Erros (inclusive 403) propagam para o painel exibir.
+export async function updateUserStudentIdByRoot(
+  targetUserId: string,
+  studentId: string,
+): Promise<RootUserRow> {
+  const rec = await pb
+    .collection(COLLECTIONS.users)
+    .update(targetUserId, { studentId: studentId || '' })
+  const mapped = mapAuthUser(rec as unknown as AnyRec)
+  return { ...mapped, updated: String((rec as unknown as AnyRec).updated || '') }
+}
+
 // Converte registro de autenticação PocketBase (users) para UserAccount
 export function mapAuthUser(rec: AnyRec): UserAccount {
   return {
