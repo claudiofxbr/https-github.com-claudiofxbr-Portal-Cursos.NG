@@ -31,6 +31,10 @@ import { DiplomasCertificadosModule } from '@/components/diplomas/DiplomasCertif
 import { TurmasModule } from '@/components/turmas/TurmasModule'
 import { GestaoInscricoesModule } from '@/components/matriculas/GestaoInscricoesModule'
 import { PagBankIntegrationModule } from '@/components/pagbank/PagBankIntegrationModule'
+import {
+  RootUserManagementModule,
+  RootAreaAccessDenied,
+} from '@/components/root/RootUserManagementModule'
 
 export default function Index() {
   const { currentUser, canAccessModule } = usePortal()
@@ -74,8 +78,11 @@ export default function Index() {
     )
   }
 
-  // Se o módulo ativo não for acessível pelo perfil atual, volta para dashboard
-  const safeActiveModule = canAccessModule(activeModule) ? activeModule : 'dashboard'
+  // Se o módulo ativo não for acessível pelo perfil atual, volta para dashboard.
+  // Exceção: 'root_usuarios' SEMPRE segue para o portão de acesso negado quando
+  // acessada por não-root (a tela exibe o aviso em vez de cair no dashboard).
+  const safeActiveModule =
+    activeModule === 'root_usuarios' || canAccessModule(activeModule) ? activeModule : 'dashboard'
   // Modo de visualização: perfis administrativos (root/admin) podem abrir o Portal do Aluno.
   // O papel 'aluno' já retornou acima com o portal dedicado — aqui só chegam perfis de equipe.
   const isStaffPreviewing = safeActiveModule === 'portal_aluno'
@@ -183,6 +190,8 @@ export default function Index() {
           {safeActiveModule === 'biblioteca_cursos' && <CourseLibraryModule />}
           {safeActiveModule === 'gestao_inscricoes' && <GestaoInscricoesModule />}
           {safeActiveModule === 'pagbank' && <PagBankIntegrationModule />}
+          {safeActiveModule === 'root_usuarios' &&
+            (currentUser.role === 'root' ? <RootUserManagementModule /> : <RootAreaAccessDenied />)}
         </PortalShell>
       )}
     </InstitutionalErrorBoundary>

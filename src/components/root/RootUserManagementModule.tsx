@@ -46,7 +46,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Users,
-  GraduationCap,
   Crown,
 } from 'lucide-react'
 
@@ -486,19 +485,20 @@ export function RootUserManagementModule() {
                 <TableHead className="text-slate-400 text-xs">Vínculo de aluno</TableHead>
                 <TableHead className="text-slate-400 text-xs">Criado em</TableHead>
                 <TableHead className="text-slate-400 text-xs">Última atualização</TableHead>
+                <TableHead className="text-slate-400 text-xs w-[150px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-slate-500 text-xs py-8">
+                  <TableCell colSpan={8} className="text-center text-slate-500 text-xs py-8">
                     Carregando usuários do banco…
                   </TableCell>
                 </TableRow>
               )}
               {!loading && rows.length === 0 && !loadError && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-slate-500 text-xs py-8">
+                  <TableCell colSpan={8} className="text-center text-slate-500 text-xs py-8">
                     Nenhum usuário encontrado com os filtros atuais.
                   </TableCell>
                 </TableRow>
@@ -530,8 +530,7 @@ export function RootUserManagementModule() {
                         onValueChange={(v) => setEdit(row, { role: v as UserRole })}
                       >
                         <SelectTrigger
-                          size="sm"
-                          className="w-[190px] bg-slate-950 border-slate-700 text-slate-100 text-xs"
+                          className="h-8 w-[190px] bg-slate-950 border-slate-700 text-slate-100 text-xs"
                           aria-label={`Alterar papel de ${row.name}`}
                         >
                           <SelectValue />
@@ -551,8 +550,7 @@ export function RootUserManagementModule() {
                         onValueChange={(v) => setEdit(row, { status: v as RootUserRow['status'] })}
                       >
                         <SelectTrigger
-                          size="sm"
-                          className="w-[150px] bg-slate-950 border-slate-700 text-slate-100 text-xs"
+                          className="h-8 w-[150px] bg-slate-950 border-slate-700 text-slate-100 text-xs"
                           aria-label={`Alterar status de ${row.name}`}
                         >
                           <SelectValue />
@@ -574,8 +572,7 @@ export function RootUserManagementModule() {
                         }
                       >
                         <SelectTrigger
-                          size="sm"
-                          className="w-[220px] bg-slate-950 border-slate-700 text-slate-100 text-xs"
+                          className="h-8 w-[220px] bg-slate-950 border-slate-700 text-slate-100 text-xs"
                           aria-label={`Alterar vínculo de aluno de ${row.name}`}
                         >
                           <SelectValue />

@@ -40,6 +40,7 @@ import {
   ClipboardList,
   KeyRound,
   History,
+  Crown,
 } from 'lucide-react'
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -61,6 +62,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Bot,
   KeyRound,
   History,
+  Crown,
 }
 
 interface PortalHeaderAndSidebarProps {
@@ -254,7 +256,12 @@ export function PortalShell({
             <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
               Módulos do Sistema
             </div>
-            {MODULE_PERMISSIONS.map((mod) => {
+            {MODULE_PERMISSIONS.filter(
+              (mod) =>
+                // 'root_usuarios' é uma área EXCLUSIVA do root: fora do menu para não-root
+                // (a rota direta cai no portão RootAreaAccessDenied dentro do módulo).
+                mod.key !== 'root_usuarios' || currentUser.role === 'root',
+            ).map((mod) => {
               const Icon = ICON_MAP[mod.icon] || LayoutDashboard
               const isAllowed = canAccessModule(mod.key)
               const isActive = activeModule === mod.key
@@ -319,7 +326,11 @@ export function PortalShell({
                 </button>
               </div>
               <div className="space-y-1">
-                {MODULE_PERMISSIONS.map((mod) => {
+                {MODULE_PERMISSIONS.filter(
+                  (mod) =>
+                    // Mesma regra do desktop: 'root_usuarios' fora do menu para não-root
+                    mod.key !== 'root_usuarios' || currentUser.role === 'root',
+                ).map((mod) => {
                   const Icon = ICON_MAP[mod.icon] || LayoutDashboard
                   const isAllowed = canAccessModule(mod.key)
                   const isActive = activeModule === mod.key

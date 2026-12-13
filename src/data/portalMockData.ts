@@ -341,7 +341,6 @@ export const DEMO_ACCOUNTS: UserAccount[] = [
     email: 'coordenador@portalcursos.ng',
     role: 'coordenador',
     roleTitle: 'Coordenadora de Engenharia de Software',
->>>>>>>
     department: 'Faculdade de Tecnologia & Engenharias',
     avatar: 'https://img.usecurling.com/ppl/medium?gender=female&seed=107',
     cpf: '678.901.234-56',

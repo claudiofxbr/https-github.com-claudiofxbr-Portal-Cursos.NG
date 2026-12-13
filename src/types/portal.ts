@@ -49,6 +49,7 @@ export type ModuleKey =
   | 'auditoria_app'
   | 'relatorio_matriculas'
   | 'pagbank'
+  | 'root_usuarios'
   | 'minhas_notas'
   | 'portal_aluno'
   | 'professor_area'

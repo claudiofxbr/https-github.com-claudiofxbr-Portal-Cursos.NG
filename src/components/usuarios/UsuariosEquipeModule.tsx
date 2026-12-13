@@ -29,6 +29,7 @@ import {
   KeyRound,
   UserCog,
   ShieldAlert,
+  Lock,
 } from 'lucide-react'
 
 const ROLE_OPTIONS: { role: UserRole; label: string; desc: string }[] = [
@@ -356,7 +357,7 @@ export function UsuariosEquipeModule() {
                       <UserCog className="w-3 h-3 mr-1 shrink-0" />
                       Alterar
                     </Button>
-                    {isRootOrAdmin && (
+                    {isRoot ? (
                       <Button
                         size="sm"
                         variant="outline"
@@ -366,6 +367,16 @@ export function UsuariosEquipeModule() {
                         <ShieldCheck className="w-3 h-3 mr-1 shrink-0" />
                         Alterar Papel
                       </Button>
+                    ) : (
+                      !isCurrentUser && (
+                        <span
+                          role="note"
+                          className="flex items-center justify-center gap-1.5 w-full h-7 px-2 text-[10px] text-amber-300/90 bg-amber-950/30 border border-amber-800/50 rounded"
+                        >
+                          <Lock className="w-3 h-3 shrink-0" />
+                          Papel/status: exclusivo do root
+                        </span>
+                      )
                     )}
                     {/* Botão de alterar senha: própria senha sempre; de outros, só root/admin */}
                     {(isCurrentUser || isRootOrAdmin) && (
