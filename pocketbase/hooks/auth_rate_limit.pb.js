@@ -101,40 +101,37 @@ onRecordAuthWithPasswordRequest((e) => {
   }
 
   // ---------- 3) Validação nativa da senha (sempre pelo runtime nativo) ----------
-  let authError = null
+  // e.next() fica no nível do callback: o caminho de sucesso sempre o chama, e a
+  // recusa de senha (erro do runtime) é RELANÇADA, nunca engolida. O try/finally
+  // serve só para a auditoria: ele não captura o erro, apenas grava o resultado.
+  let authOk = false
   try {
     e.next()
-  } catch (chainErr) {
-    authError = chainErr
-  }
-
-  // ---------- 4) Auditoria pós-validação (falha de auditoria não bloqueia) ----------
-  try {
-    if (authError) {
-      const auditCol = app.findCollectionByNameOrId('auth_audit')
-      const auditRec = new Record(auditCol)
-      auditRec.set('eventType', 'login_failed')
-      auditRec.set('email', email)
-      auditRec.set('reason', 'senha errada')
-      auditRec.set('ip', ip)
-      auditRec.set('userAgent', userAgent)
-      app.save(auditRec)
-    } else {
-      // Sucesso: zera a janela deste e-mail+IP (falhas antigas não contam mais).
-      app
-        .db()
-        .newQuery(
-          "DELETE FROM auth_audit WHERE eventType = 'login_failed' AND email = {:email} AND ip = {:ip}",
-        )
-        .bind({ email: email, ip: ip })
-        .execute()
+    authOk = true
+  } finally {
+    // ---------- 4) Auditoria pós-validação (falha de auditoria não bloqueia) ----------
+    try {
+      if (!authOk) {
+        const auditCol = app.findCollectionByNameOrId('auth_audit')
+        const auditRec = new Record(auditCol)
+        auditRec.set('eventType', 'login_failed')
+        auditRec.set('email', email)
+        auditRec.set('reason', 'senha errada')
+        auditRec.set('ip', ip)
+        auditRec.set('userAgent', userAgent)
+        app.save(auditRec)
+      } else {
+        // Sucesso: zera a janela deste e-mail+IP (falhas antigas não contam mais).
+        app
+          .db()
+          .newQuery(
+            "DELETE FROM auth_audit WHERE eventType = 'login_failed' AND email = {:email} AND ip = {:ip}",
+          )
+          .bind({ email: email, ip: ip })
+          .execute()
+      }
+    } catch (postErr) {
+      console.log('[AuthRateLimit] falha ao gravar resultado na auditoria (não bloqueia):', postErr)
     }
-  } catch (postErr) {
-    console.log('[AuthRateLimit] falha ao gravar resultado na auditoria (não bloqueia):', postErr)
-  }
-
-  // ---------- 5) Repassa o resultado ao cliente ----------
-  if (authError) {
-    throw new BadRequestError('Senha incorreta. Tente novamente ou use a recuperação de senha.')
   }
 }, 'users')
