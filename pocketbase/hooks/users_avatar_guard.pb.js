@@ -11,6 +11,9 @@
  *  - admin: pode trocar a foto de qualquer um, exceto contas root;
  *  - demais perfis em terceiros: 403.
  *
+ * Além da foto, REJEITA (403) alterações em `role`, `status` e `studentId`
+ * quando o solicitante não é root — inclusive a do próprio usuário.
+ *
  * Considera "tocar a foto" quando o corpo traz a chave `avatar` (upload,
  * troca ou remoção) ou quando o valor do campo muda em relação ao gravado.
  *
@@ -36,6 +39,23 @@ onRecordUpdateRequest((e) => {
   } catch (_) {}
   if (!original) {
     return e.next()
+  }
+
+  // Papel, status e vínculo de aluno (role, status, studentId): somente root
+  // altera, em qualquer cadastro. Nem o próprio usuário altera o seu.
+  const callerIsRoot = String(caller.getString('role') || '').toLowerCase() === 'root'
+  if (!callerIsRoot) {
+    const PROTECTED_FIELDS = ['role', 'status', 'studentId']
+    for (let pi = 0; pi < PROTECTED_FIELDS.length; pi++) {
+      const pf = PROTECTED_FIELDS[pi]
+      const beforeVal = String(original.getString(pf) || '')
+      const afterVal = String(e.record.getString(pf) || '')
+      if (beforeVal !== afterVal) {
+        throw new ForbiddenError(
+          'Somente o perfil Root pode alterar papel, status ou vínculo de aluno.',
+        )
+      }
+    }
   }
 
   const hasAvatarKey = Object.prototype.hasOwnProperty.call(body, 'avatar')
