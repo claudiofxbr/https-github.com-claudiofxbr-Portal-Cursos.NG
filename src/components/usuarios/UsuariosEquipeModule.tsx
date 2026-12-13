@@ -111,6 +111,9 @@ export function UsuariosEquipeModule() {
   const [newDept, setNewDept] = useState('')
   const [newPhone, setNewPhone] = useState('')
   const [newCpf, setNewCpf] = useState('')
+  const [newUserPassword, setNewUserPassword] = useState('')
+  const [creatingUser, setCreatingUser] = useState(false)
+  const [newUserError, setNewUserError] = useState('')
 
   // Alterar senha
   const [passwordModalUser, setPasswordModalUser] = useState<UserAccount | null>(null)
@@ -166,32 +169,68 @@ export function UsuariosEquipeModule() {
     })
   }
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  // v0.0.138: a criação passou a aguardar o servidor; erros (e-mail duplicado,
+  // validação) aparecem no próprio diálogo e NÃO geram toast de sucesso.
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault()
+    setNewUserError('')
 
-    const roleOption = ROLE_OPTIONS.find((r) => r.role === newRole)
-    createUser({
-      name: newName,
-      email: newEmail,
-      role: newRole,
-      roleTitle: roleOption?.label || newRole,
-      department: newDept || 'Secretaria Acadêmica',
-      cpf: newCpf,
-      phone: newPhone,
-      status: 'ativo',
-      avatar: `https://img.usecurling.com/ppl/medium?gender=female&seed=${Math.floor(Math.random() * 900)}`,
-    })
+    const cleanEmail = newEmail.trim().toLowerCase()
+    if (!newName.trim() || !cleanEmail) {
+      setNewUserError('Informe nome e e-mail para cadastrar.')
+      return
+    }
 
-    setNewUserModalOpen(false)
-    setNewName('')
-    setNewEmail('')
-    setNewDept('')
-    setNewPhone('')
-    setNewCpf('')
-    toast({
-      title: 'Usuário cadastrado com sucesso!',
-      description: `${newName} foi inserido no sistema com perfil de ${newRole}.`,
-    })
+    setCreatingUser(true)
+    try {
+      const roleOption = ROLE_OPTIONS.find((r) => r.role === newRole)
+      const created = await createUser(
+        {
+          name: newName.trim(),
+          email: cleanEmail,
+          role: newRole,
+          roleTitle: roleOption?.label || newRole,
+          department: newDept || 'Secretaria Acadêmica',
+          cpf: newCpf,
+          phone: newPhone,
+          status: 'ativo',
+          avatar: `https://img.usecurling.com/ppl/medium?gender=female&seed=${Math.floor(Math.random() * 900)}`,
+        },
+        newUserPassword,
+      )
+
+      if (!created) {
+        setNewUserError('Não foi possível criar o usuário no servidor. Tente novamente.')
+        return
+      }
+
+      const usedDemoPassword = !(newUserPassword || '').trim()
+      setNewUserModalOpen(false)
+      setNewName('')
+      setNewEmail('')
+      setNewDept('')
+      setNewPhone('')
+      setNewCpf('')
+      setNewUserPassword('')
+      toast({
+        title: 'Usuário cadastrado com sucesso!',
+        description: usedDemoPassword
+          ? `${created.name} foi inserido no sistema com perfil de ${newRole} usando a senha demo Portal#2025 — recomende que troque a senha no primeiro acesso.`
+          : `${created.name} foi inserido no sistema com perfil de ${newRole} usando a senha que você definiu — recomende que troque a senha no primeiro acesso.`,
+      })
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message.replace(/^Error:\s*/i, '').trim()
+          : 'Não foi possível criar o usuário. Verifique os dados e tente novamente.'
+      setNewUserError(
+        /já existe uma conta|duplicate|value must be unique/i.test(msg)
+          ? `Já existe uma conta com o e-mail ${newEmail.trim()}. Utilize outro e-mail.`
+          : msg,
+      )
+    } finally {
+      setCreatingUser(false)
+    }
   }
 
   return (
@@ -413,7 +452,13 @@ export function UsuariosEquipeModule() {
       </Dialog>
 
       {/* MODAL NOVO USUÁRIO */}
-      <Dialog open={newUserModalOpen} onOpenChange={setNewUserModalOpen}>
+      <Dialog
+        open={newUserModalOpen}
+        onOpenChange={(open) => {
+          setNewUserModalOpen(open)
+          if (!open) setNewUserError('')
+        }}
+      >
         <DialogContent className="max-w-md bg-slate-950 border-slate-800 text-slate-100">
           <DialogHeader>
             <DialogTitle className="text-base text-white flex items-center gap-2">
@@ -426,6 +471,14 @@ export function UsuariosEquipeModule() {
           </DialogHeader>
 
           <form onSubmit={handleCreateUser} className="space-y-3 py-2">
+            {newUserError && (
+              <p
+                role="alert"
+                className="rounded border border-red-500/50 bg-red-950/40 px-2.5 py-1.5 text-[11px] text-red-300"
+              >
+                {newUserError}
+              </p>
+            )}
             <div className="space-y-1.5">
               <label className="text-xs text-slate-300">Nome Completo *</label>
               <Input
@@ -447,6 +500,26 @@ export function UsuariosEquipeModule() {
                 className="bg-slate-900 border-slate-700 text-white text-xs"
                 required
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="new-user-password" className="text-xs text-slate-300">
+                Senha <span className="text-slate-500">(opcional)</span>
+              </label>
+              <Input
+                id="new-user-password"
+                type="password"
+                autoComplete="new-password"
+                value={newUserPassword}
+                onChange={(e) => setNewUserPassword(e.target.value)}
+                placeholder="Deixe em branco para usar Portal#2025"
+                className="bg-slate-900 border-slate-700 text-white text-xs"
+                minLength={newUserPassword ? 8 : undefined}
+              />
+              <p className="text-[10px] text-slate-500">
+                Se ficar em branco, a conta nasce com a senha demo Portal#2025 e a pessoa deve
+                trocá-la no primeiro acesso.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -506,9 +579,10 @@ export function UsuariosEquipeModule() {
               </Button>
               <Button
                 type="submit"
+                disabled={creatingUser}
                 className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs"
               >
-                Cadastrar Usuário
+                {creatingUser ? 'Cadastrando...' : 'Cadastrar Usuário'}
               </Button>
             </DialogFooter>
           </form>

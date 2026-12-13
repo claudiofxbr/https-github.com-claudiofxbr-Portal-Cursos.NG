@@ -510,6 +510,34 @@ export async function fetchLoginAccounts(): Promise<UserAccount[] | null> {
   }
 }
 
+// Pré-checagem de e-mail duplicado para os formulários de criação de usuário:
+// consulta por e-mail EXATO na auth collection `users` e no espelho legado
+// app_users (a leitura do campo email em users funciona no filtro do servidor
+// mesmo com emailVisibility = false — o filtro roda sobre o dado gravado).
+// Retorna true apenas quando a leitura confirma a existência; falha de rede
+// devolve false (a validação do PocketBase no create continua sendo a barreira).
+export async function checkEmailExists(email: string): Promise<boolean> {
+  const target = email.trim().toLowerCase()
+  if (!target) return false
+  try {
+    await ensureAuth()
+    const rec = await pb.collection('users').getFirstListItem(`email = "${target}"`, {
+      fields: 'id',
+    })
+    return Boolean(rec?.id)
+  } catch {
+    // Não encontrado em users: tenta o espelho legado antes de concluir.
+  }
+  try {
+    const rec = await pb
+      .collection(COLLECTIONS.appUsers)
+      .getFirstListItem(`email = "${target}"`, { fields: 'id' })
+    return Boolean(rec?.id)
+  } catch {
+    return false
+  }
+}
+
 // Resolvedor de foto do usuário: aceita URL pronta (legado) ou o NOME do
 // arquivo no campo `avatar` da collection `users` (constrói a URL pública).
 export function resolveUserAvatarUrl(recordId: string, avatarValue: string | undefined): string {

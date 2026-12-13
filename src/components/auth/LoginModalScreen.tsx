@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { usePortal } from '@/context/PortalContext'
 import { DEMO_ACCOUNTS } from '@/data/portalMockData'
-import { DEMO_USER_PASSWORD, fetchLoginAccounts } from '@/lib/portalDb'
+import { checkEmailExists, DEMO_USER_PASSWORD, fetchLoginAccounts } from '@/lib/portalDb'
 import { UserAccount, UserRole } from '@/types/portal'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -115,6 +115,11 @@ export function LoginModalScreen() {
   // falha por senha incorreta (a senha da conta diverge da senha demo —
   // ex.: reset administrativo). Não altera bloqueio nem rate limit.
   const [demoPasswordHint, setDemoPasswordHint] = useState(false)
+
+  // v0.0.138: domínio institucional demo — contas fora dele nunca tentam login
+  // automático com a senha demo (a senha pode ter sido trocada pelo dono).
+  const isDemoDomainEmail = (email: string) =>
+    /@portalcursos\.ng$/i.test(email.trim().toLowerCase())
   const [activeTab, setActiveTab] = useState<'login' | 'demo' | 'cadastro'>('demo')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [copiedAccount, setCopiedAccount] = useState<string | null>(null)
@@ -279,9 +284,26 @@ export function LoginModalScreen() {
   // a senha e a submissão caía na validação "Informe e-mail e senha"). Sem
   // e-mail resolvível o clique NÃO submete nada — nem incrementa o contador
   // de falhas: apenas orienta o usuário.
+  // v0.0.138: conta fora do domínio demo (@portalcursos.ng) — tipicamente com
+  // senha própria alterada administrativamente — NÃO tenta login automático
+  // com a senha demo (dava 400 garantido): apenas orienta o login manual, sem
+  // contar falha no bloqueio (mesma regra v0.0.135 de campo vazio).
   const handleSelectDemoAccount = async (account: UserAccount) => {
     if (isLoginLockedOut || isSubmitting) return
     const demoEmail = account.email.trim()
+
+    if (demoEmail && !isDemoDomainEmail(demoEmail)) {
+      setEmail(demoEmail)
+      setPassword('')
+      setActiveTab('login')
+      setErrorMessage(null)
+      setDemoPasswordHint(false)
+      setErrorMessage(
+        `A conta ${demoEmail} está fora do domínio institucional @portalcursos.ng e pode ter senha própria — use o login manual com a senha dela (ou redefina a senha). Nenhuma tentativa automática foi feita.`,
+      )
+      return
+    }
+
     setEmail(demoEmail)
     setPassword(DEMO_USER_PASSWORD)
     setActiveTab('login')
@@ -330,6 +352,18 @@ export function LoginModalScreen() {
       return
     }
     setEmail(demoEmail)
+    // v0.0.138: fora do domínio demo, NÃO pré-preenche a senha demo — o campo
+    // fica livre para a senha real da conta (login manual), sem submissão.
+    if (!isDemoDomainEmail(demoEmail)) {
+      setPassword('')
+      setActiveTab('login')
+      setErrorMessage(
+        `A conta ${demoEmail} está fora do domínio institucional @portalcursos.ng — digite a senha dela no login manual (ou redefina a senha). Nenhuma tentativa automática foi feita.`,
+      )
+      setCopiedAccount(demoEmail)
+      setTimeout(() => setCopiedAccount(null), 2000)
+      return
+    }
     setPassword(DEMO_USER_PASSWORD)
     setActiveTab('login')
     setErrorMessage(null)
@@ -352,6 +386,20 @@ export function LoginModalScreen() {
 
     setIsSubmitting(true)
     setRegError(null)
+
+    // v0.0.138: e-mail duplicado é tratado aqui, com mensagem clara — o erro do
+    // servidor vinha como 400 genérico "Failed to create record".
+    try {
+      if (await checkEmailExists(regEmail.trim())) {
+        setRegError(
+          `Já existe uma conta com o e-mail ${regEmail.trim()}. Utilize outro e-mail ou faça login.`,
+        )
+        setIsSubmitting(false)
+        return
+      }
+    } catch {
+      // Falha de rede na pré-checagem: segue para o create (validação real).
+    }
 
     const roleTitles: Record<UserRole, string> = {
       root: 'Super Administrador (Root)',
@@ -838,18 +886,27 @@ export function LoginModalScreen() {
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center justify-between text-slate-400 font-mono">
-                                  <span>Senha demo:</span>
-                                  <span className="text-amber-300 font-semibold">
-                                    {DEMO_USER_PASSWORD}
-                                  </span>
-                                </div>
+                                {isDemoDomainEmail(account.email) ? (
+                                  <div className="flex items-center justify-between text-slate-400 font-mono">
+                                    <span>Senha demo:</span>
+                                    <span className="text-amber-300 font-semibold">
+                                      {DEMO_USER_PASSWORD}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center justify-between text-slate-400">
+                                    <span>Senha própria:</span>
+                                    <span className="text-amber-400/80">login manual</span>
+                                  </div>
+                                )}
                               </div>
 
                               <div className="flex items-center justify-between gap-1 pt-1">
                                 <span className="text-[10px] text-slate-400 group-hover:text-blue-400 flex items-center gap-1 font-medium">
                                   <LogIn className="w-3 h-3" />
-                                  Entrar direto
+                                  {isDemoDomainEmail(account.email)
+                                    ? 'Entrar direto'
+                                    : 'Login manual'}
                                 </span>
                                 <button
                                   type="button"

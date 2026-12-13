@@ -73,6 +73,7 @@ import {
   parseVideoUrl,
   DEFAULT_LIBRARY_SETTINGS,
   SERVICE_ACCOUNT_EMAIL,
+  checkEmailExists,
 } from '@/lib/portalDb'
 import { enrollmentDb } from '@/lib/enrollmentDb'
 import { calculateConsolidatedAttendance } from '@/lib/academicCalculations'
@@ -957,6 +958,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       })
   }
 
+  // v0.0.138: o erro de validação do servidor (e-mail duplicado, senha fraca
+  // etc.) NÃO é mais engolido: createUser propaga a mensagem para a UI e NÃO
+  // mantém registro só na memória — sem persistência real, nada entra em users.
   const createUser = async (
     userData: Omit<UserAccount, 'id' | 'createdAt'>,
     password?: string,
@@ -967,19 +971,40 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString().split('T')[0],
       lastAccess: 'Nunca',
     }
-    setUsers((prev) => [newUser, ...prev])
 
-    // Persiste no PocketBase
+    // Pré-checagem barata de e-mail duplicado (evita o 400 do PocketBase)
+    try {
+      if (await checkEmailExists(newUser.email)) {
+        throw new Error(
+          `Já existe uma conta com o e-mail ${newUser.email.trim()}. Utilize outro e-mail.`,
+        )
+      }
+    } catch (preErr) {
+      if (preErr instanceof Error && preErr.message.startsWith('Já existe uma conta')) {
+        console.warn('[PortalContext] Pré-checagem: e-mail duplicado:', preErr.message)
+        throw preErr
+      }
+      // Falha de rede na pré-checagem: segue para o create (validação real).
+    }
+
+    // Persiste no PocketBase; em falha de validação o registro local não é mantido
     try {
       const created = await portalDb.createAppUser(newUser, password)
-      if (created) {
-        setUsers((prev) => prev.map((u) => (u.id === newUser.id ? created : u)))
-        return created
+      if (!created) {
+        // safeWrite engoliu um erro não relacionado a validação — trata como falha
+        console.warn('[PortalContext] createAppUser devolveu null (falha ao gravar no banco)')
+        throw new Error('Não foi possível criar o usuário no servidor. Tente novamente.')
       }
-      return newUser
+      setUsers((prev) => [created, ...prev])
+      return created
     } catch (err) {
       console.warn('[PortalContext] Falha ao criar usuário no banco:', err)
-      return newUser
+      // NÃO mantém registro local: propaga o erro com mensagem legível
+      throw new Error(
+        err instanceof Error && err.message && !/^Error:\s*/i.test(err.message)
+          ? err.message.replace(/^Error:\s*/i, '').trim()
+          : 'Não foi possível criar o usuário no servidor. Verifique os dados e tente novamente.',
+      )
     }
   }
 
