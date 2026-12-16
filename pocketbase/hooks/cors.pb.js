@@ -1,27 +1,27 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 /**
- * CORS com credenciais para as rotas /backend/v1/auth/* do PortalCursos.NG.
+ * CORS por ALLOWLIST EXATA para as rotas /backend/v1/auth/* do PortalCursos.NG.
  *
- * PROBLEMA: o frontend (https://aplicativo-de-analise-pdf-7c892--preview.goskip.app
- * e https://aplicativo-de-analise-pdf-7c892.goskip.app) chama /backend/v1/auth/*
- * com fetch credentials:'include' (cookie HttpOnly do refresh token). O middleware
- * CORS padrão do PocketBase (pbCors, AllowOrigins ["*"]) respondia
- * "Access-Control-Allow-Origin: *" e os navegadores recusam wildcard quando o modo
- * de credenciais é "include" — o preflight falhava, o fetch morria com
- * "Failed to fetch" e a UI exibia "Credenciais inválidas" mesmo com senha correta.
+ * PROBLEMA (achado B1 da auditoria de segurança): a versão anterior ecoava a
+ * origem por SUFIXO (qualquer host *.goskip.app e qualquer localhost:porta),
+ * o que permitia que um site malicioso ecoasse a própria origem e recebesse
+ * credenciais (o cookie de refresh é HttpOnly).
  *
- * SOLUÇÃO: middleware GLOBAL via routerUse() registrado no NÍVEL SUPERIOR do
- * arquivo (executa uma vez no carregamento; é o mecanismo correto no runtime —
- * onServe não existe no JSVM e rotas duplicadas colidem na inicialização).
- * A prioridade -2000 executa ANTES do pbCors (DefaultCorsMiddlewarePriority =
- * ActivityLogger - 1, ~-1040). Para origens permitidas o middleware ecoa o valor
- * EXATO do header Origin (nunca "*"), define Access-Control-Allow-Credentials: true
- * e responde o preflight OPTIONS com 204 + Allow-Methods/Allow-Headers.
- * Para requisições reais, remove o header Origin da requisição logo após validá-lo,
- * impedindo que o pbCors sobrescreva o cabeçalho com o wildcard. Se o pbCors ainda
- * assim definir "*" (ex.: del de header indisponível), um middleware de prioridade
- * 9999 restaura o eco correto usando a origem validada gravada em e.set().
+ * SOLUÇÃO: allowlist de origens EXATAS — comparação de string completa,
+ * jamais sufixo ou curinga. O cookie HttpOnly exige allowlist exata.
+ *
+ * MECÂNICA (mantida da versão que já funciona): middleware GLOBAL via
+ * routerUse() registrado no NÍVEL SUPERIOR do arquivo — onServe não existe no
+ * JSVM e rotas duplicadas colidem na inicialização. A prioridade -2000 executa
+ * ANTES do pbCors (DefaultCorsMiddlewarePriority ~-1040). Para origens da lista
+ * o middleware ecoa o valor EXATO do header Origin (nunca "*"), define
+ * Access-Control-Allow-Credentials: true e responde o preflight OPTIONS com
+ * 204 + Allow-Methods/Allow-Headers. Para requisições reais, remove o header
+ * Origin da requisição logo após validá-lo, impedindo que o pbCors sobrescreva
+ * o cabeçalho com o wildcard. Se o pbCors ainda assim definir "*", um
+ * middleware de prioridade 9999 restaura o eco correto usando a origem
+ * validada gravada em e.set().
  *
  * NOTA JSVM: toda a lógica fica INLINE nos callbacks — declarações de topo não
  * são visíveis dentro dos callbacks no pool de VMs separado.
@@ -55,16 +55,23 @@ try {
           return e.next()
         }
 
-        // --- valida a origem por sufixo (sem usar URL: não existe no goja) ---
-        const originLower = origin.toLowerCase()
-        let host = ''
-        const hostMatch = /^https?:\/\/([^\/?#]+)/.exec(originLower)
-        if (hostMatch) {
-          host = hostMatch[1]
+        // --- ALLOWLIST DE ORIGENS EXATAS (match de string completa) ---
+        // Origens exatas do portal (preview e produção *.goskip.app em uso)
+        // mais localhost para desenvolvimento. Nada de sufixo ou curinga.
+        const ALLOWED_ORIGINS = [
+          'https://xavierbr-net-portalcursos-ng.goskip.app',
+          'https://aplicativo-de-analise-pdf-7c892--preview.goskip.app',
+          'http://localhost:5173',
+          'http://localhost:4173',
+        ]
+        let allowed = false
+        for (const candidate of ALLOWED_ORIGINS) {
+          if (origin === candidate) {
+            allowed = true
+            break
+          }
         }
-        const isGoskipApp = host.endsWith('.goskip.app')
-        const isLocalDev = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
-        if (!isGoskipApp && !isLocalDev) {
+        if (!allowed) {
           // Origem não permitida: segue SEM cabeçalhos CORS (o navegador bloqueia).
           return e.next()
         }
