@@ -676,6 +676,35 @@ export async function refreshSessionSilently(): Promise<{
   }
 }
 
+// Boot server-side do portal — Passo 2a do plano A1 (v0.0.144).
+// UMA única chamada autenticada a GET /backend/v1/portal/boot substitui o
+// auth como svc@ + as 27 leituras via API de registros do loadAllData antigo.
+// Sessão (os dois mecanismos já existentes, sem lógica nova):
+//  - Access token nativo em memória → header Authorization: Bearer;
+//  - Cookie HttpOnly pc_refresh_token → enviado automaticamente com
+//    credentials: 'include' (a rota o valida contra auth_sessions).
+// Retorna null em 401 (sem sessão) para o chamador decidir; outros erros
+// propagam (comportamento já existente de falha de rede no boot).
+async function fetchPortalBoot(): Promise<{ generatedAt: string; data: unknown } | null> {
+  const baseUrl = pb.baseUrl.replace(/\/$/, '')
+  const token = pb.authStore.token
+  const resp = await fetch(`${baseUrl}/backend/v1/portal/boot`, {
+    method: 'GET',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include',
+  })
+  if (resp.status === 401) {
+    // Sessão expirada/ausente: comportamento já existente (o PortalContext
+    // tenta o refresh silencioso e cai no estado de fallback local / login).
+    return null
+  }
+  if (!resp.ok) {
+    const errBody = (await resp.json().catch(() => ({}))) as { error?: string }
+    throw new Error(errBody.error || `Falha ao carregar dados do portal (${resp.status}).`)
+  }
+  return (await resp.json()) as { generatedAt: string; data: unknown }
+}
+
 // Encerra sessão real: revoga no backend (invalidando refresh token e cookie) e limpa a memória
 export async function logoutAuth(): Promise<void> {
   try {
@@ -1814,242 +1843,67 @@ export async function loadAllData(): Promise<{
   classes: ClassItem[]
   classSchedules: ClassSchedule[]
 }> {
-  await ensureAuth()
-  await seedIfEmpty()
+  // Passo 2a do plano A1 (v0.0.144): o carregamento inicial NÃO autentica mais
+  // como a conta de serviço svc@ — faz UMA única chamada autenticada à rota
+  // GET /backend/v1/portal/boot (pocketbase/hooks/portal_boot.pb.js), que lê
+  // as collections com privilégio do SERVIDOR e devolve registros crus com as
+  // mesmas chaves deste retorno. Sessão: access token nativo em memória no
+  // header Authorization (ou o cookie HttpOnly pc_refresh_token, enviado por
+  // credentials: 'include') — os dois mecanismos já existentes, sem lógica nova.
+  // 401 (sessão expirada) PROPAGA: o PortalContext mantém o comportamento
+  // existente de sessão expirada (aviso e estado de fallback local).
+  const boot = await fetchPortalBoot()
+  const bootData = (boot?.data || {}) as Record<string, unknown>
+  const bootList = (key: string): AnyRec[] => {
+    const value = bootData[key]
+    return Array.isArray(value) ? (value as AnyRec[]) : []
+  }
 
-  const [
-    users,
-    students,
-    courses,
-    charges,
-    priceTable,
-    priceAuditLogs,
-    billingExceptions,
-    tickets,
-    lgpdRequests,
-    expenses,
-    grades,
-    attendance,
-    lessonProgress,
-    courseMaterials,
-    calendarEvents,
-    studentNotifications,
-    studentSupportTickets,
-    certificates,
-    eadCourses,
-    eadLessons,
-    eadMaterials,
-    rawLibraryBooks,
-    libraryLoans,
-    librarySettingsList,
-    courseEnrollments,
-    rawClasses,
-    classSchedules,
-  ] = await Promise.all([
-    safeList(async () => {
-      // Tenta carregar usuários da coleção `users` (auth real)
-      try {
-        const authUsers = await pb.collection('users').getFullList({ sort: 'name' })
-        // Filtra apenas a conta de serviço dedicada (svc@) da exibição pública
-        // de membros — usuários reais, inclusive portal@, aparecem todos.
-        const filtered = authUsers
-          .filter((u) => u.email !== SERVICE_ACCOUNT_EMAIL)
-          .map((u) => mapAuthUser(u as unknown as AnyRec))
-        if (filtered.length > 0) return filtered
-      } catch {
-        // fallback para app_users
-      }
-      return (await pb.collection(COLLECTIONS.appUsers).getFullList({ sort: 'name' })).map(
-        mapAppUser,
-      )
-    }, DEMO_ACCOUNTS),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.students).getFullList({ sort: '-created' })).map(
-          mapStudent,
-        ),
-      INITIAL_STUDENTS,
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.courses).getFullList({ sort: '-created' })).map(mapCourse),
-      INITIAL_COURSES,
-    ),
-    safeList(async () => {
-      try {
-        return (await pb.collection(COLLECTIONS.charges).getFullList({ sort: '-created' })).map(
-          mapCharge,
-        )
-      } catch {
-        return (await pb.collection(COLLECTIONS.charges).getFullList()).map(mapCharge)
-      }
-    }, INITIAL_CHARGES),
-    safeList(
-      async () => (await pb.collection(COLLECTIONS.prices).getFullList()).map(mapPriceItem),
-      INITIAL_PRICE_TABLE,
-    ),
-    safeList(async () => {
-      try {
-        return (await pb.collection(COLLECTIONS.priceLogs).getFullList({ sort: '-created' })).map(
-          mapPriceLog,
-        )
-      } catch {
-        return (await pb.collection(COLLECTIONS.priceLogs).getFullList()).map(mapPriceLog)
-      }
-    }, INITIAL_PRICE_AUDIT_LOGS),
-    safeList(async () => {
-      try {
-        return (await pb.collection(COLLECTIONS.exceptions).getFullList({ sort: '-created' })).map(
-          mapException,
-        )
-      } catch {
-        return (await pb.collection(COLLECTIONS.exceptions).getFullList()).map(mapException)
-      }
-    }, INITIAL_BILLING_EXCEPTIONS),
-    safeList(async () => {
-      try {
-        return (await pb.collection(COLLECTIONS.tickets).getFullList({ sort: '-created' })).map(
-          mapTicket,
-        )
-      } catch {
-        return (await pb.collection(COLLECTIONS.tickets).getFullList()).map(mapTicket)
-      }
-    }, INITIAL_TICKETS),
-    safeList(async () => {
-      try {
-        return (await pb.collection(COLLECTIONS.lgpd).getFullList({ sort: '-created' })).map(
-          mapLgpd,
-        )
-      } catch {
-        return (await pb.collection(COLLECTIONS.lgpd).getFullList()).map(mapLgpd)
-      }
-    }, INITIAL_LGPD_REQUESTS),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.expenses).getFullList({ sort: '-date' })).map(mapExpense),
-      INITIAL_EXPENSES,
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.grades).getFullList({ sort: '-created' })).map(mapGrade),
-      INITIAL_GRADES,
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.attendance).getFullList({ sort: '-date' })).map(
-          mapAttendance,
-        ),
-      INITIAL_ATTENDANCE,
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.lessonProgress).getFullList({ sort: 'lessonId' })).map(
-          mapLessonProgress,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.courseMaterials).getFullList({ sort: '-created' })).map(
-          mapCourseMaterial,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.calendarEvents).getFullList({ sort: 'startDate' })).map(
-          mapCalendarEvent,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (
-          await pb.collection(COLLECTIONS.studentNotifications).getFullList({ sort: '-created' })
-        ).map(mapStudentNotification),
-      [],
-    ),
-    safeList(
-      async () =>
-        (
-          await pb.collection(COLLECTIONS.studentSupportTickets).getFullList({ sort: '-created' })
-        ).map(mapStudentSupportTicket),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.certificates).getFullList({ sort: '-created' })).map(
-          mapCertificate,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.eadCourses).getFullList({ sort: '-created' })).map(
-          mapEadCourse,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.eadLessons).getFullList({ sort: 'orderIndex' })).map(
-          mapEadLesson,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.eadMaterials).getFullList({ sort: 'orderIndex' })).map(
-          mapEadMaterial,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.libraryBooks).getFullList({ sort: 'title' })).map(
-          mapLibraryBook,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.libraryLoans).getFullList({ sort: '-created' })).map(
-          mapLibraryLoan,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.librarySettings).getFullList({ limit: 1 })).map(
-          mapLibrarySettings,
-        ),
-      [DEFAULT_LIBRARY_SETTINGS],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.courseEnrollments).getFullList({ sort: '-created' })).map(
-          mapEnrollment,
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.classes).getFullList({ sort: '-created' })).map((r) =>
-          mapClassItem(r as unknown as AnyRec, []),
-        ),
-      [],
-    ),
-    safeList(
-      async () =>
-        (await pb.collection(COLLECTIONS.classSchedules).getFullList({ sort: 'startTime' })).map(
-          (r) => mapClassSchedule(r as unknown as AnyRec),
-        ),
-      [],
-    ),
-  ])
+  // A rota já oculta a conta de serviço dedicada (svc@) da lista de usuários e
+  // zera o e-mail das contas com emailVisibility = false — o filtro local é
+  // mantido como barreira extra, igual à leitura direta que havia aqui.
+  const users = bootList('users')
+    .filter((u) => str(u.email) !== SERVICE_ACCOUNT_EMAIL)
+    .map((u) => mapAuthUser(u))
 
+  const students = bootList('students').map((r) => mapStudent(r))
+  const courses = bootList('courses').map((r) => mapCourse(r))
+  const charges = bootList('charges').map((r) => mapCharge(r))
+  const priceTable = bootList('priceTable').map((r) => mapPriceItem(r))
+  const priceAuditLogs = bootList('priceAuditLogs').map((r) => mapPriceLog(r))
+  const billingExceptions = bootList('billingExceptions').map((r) => mapException(r))
+  const tickets = bootList('tickets').map((r) => mapTicket(r))
+  const lgpdRequests = bootList('lgpdRequests').map((r) => mapLgpd(r))
+  const expenses = bootList('expenses').map((r) => mapExpense(r))
+  const grades = bootList('grades').map((r) => mapGrade(r))
+  const attendance = bootList('attendance').map((r) => mapAttendance(r))
+  const lessonProgress = bootList('lessonProgress').map((r) => mapLessonProgress(r))
+  const courseMaterials = bootList('courseMaterials').map((r) => mapCourseMaterial(r))
+  const calendarEvents = bootList('calendarEvents').map((r) => mapCalendarEvent(r))
+  const studentNotifications = bootList('studentNotifications').map((r) =>
+    mapStudentNotification(r),
+  )
+  const studentSupportTickets = bootList('studentSupportTickets').map((r) =>
+    mapStudentSupportTicket(r),
+  )
+  const certificates = bootList('certificates').map((r) => mapCertificate(r))
+  const eadCourses = bootList('eadCourses').map((r) => mapEadCourse(r))
+  const eadLessons = bootList('eadLessons').map((r) => mapEadLesson(r))
+  const eadMaterials = bootList('eadMaterials').map((r) => mapEadMaterial(r))
+  const rawLibraryBooks = bootList('libraryBooks').map((r) => mapLibraryBook(r))
+  const libraryLoans = bootList('libraryLoans').map((r) => mapLibraryLoan(r))
+  const courseEnrollments = bootList('courseEnrollments').map((r) => mapEnrollment(r))
+  const classSchedules = bootList('classSchedules').map((r) =>
+    mapClassSchedule(r as unknown as AnyRec),
+  )
+  const rawClasses = bootList('classes').map((r) => mapClassItem(r as unknown as AnyRec, []))
+
+  // A rota devolve librarySettings como objeto único (ou null quando vazio).
+  const libSettingsRaw = bootData.librarySettings
   const librarySettings: LibrarySettings =
-    librarySettingsList.length > 0 ? librarySettingsList[0] : DEFAULT_LIBRARY_SETTINGS
+    libSettingsRaw && typeof libSettingsRaw === 'object'
+      ? mapLibrarySettings(libSettingsRaw as AnyRec)
+      : DEFAULT_LIBRARY_SETTINGS
 
   // Deriva cópias disponíveis em cada livro: totalCopies - empréstimos ativos daquele bookId
   const activeLoansByBook: Record<string, number> = {}
