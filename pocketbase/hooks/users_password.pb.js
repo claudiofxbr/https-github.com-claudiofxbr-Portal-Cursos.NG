@@ -7,7 +7,7 @@
  *  - POST /backend/v1/users/password  : altera senha (própria ou reset administrativo)
  *  - GET  /backend/v1/users/sessions  : lista sessões ativas (auth_sessions não revogadas)
  *  - POST /backend/v1/users/sessions/revoke : revoga TODAS as sessões ativas do usuário
- *    (força novo login — é o "remover" no contexto de senha)
+ *    e invalida o access token ativo (força novo login — é o "remover" no contexto de senha)
  *
  * PERMISSÕES (validadas AQUI no backend; o frontend só esconde o botão):
  *  - root        : qualquer usuário (inclusive outros root)
@@ -23,6 +23,15 @@
  *  - senha atual conferida com record.validatePassword();
  *  - auditoria em auth_audit com try/catch silencioso (falha de log nunca bloqueia a troca);
  *  - nenhuma resposta jamais ecoa a senha.
+ *
+ * B2-PARTE 2 (v0.0.155+): invalidação IMEDIATA do access token nativo na alteração
+ * de senha e na revogação de sessões — mesmo mecanismo da B2-parte 1 (logout, em
+ * auth_session.pb.js): o registro users do usuário-alvo recebe
+ * refreshTokenKey() (regenera o tokenKey) e é salvo; todo access token emitido
+ * para aquele usuário (TTL 8h, migração 0064) deixa de ser aceito por
+ * findAuthRecordByToken NO ATO da alteração/revogação — não é preciso esperar
+ * os 8h expirarem.
+ * NOTA JSVM: toda a lógica fica INLINE nos callbacks (pool de VMs separado).
  */
 
 // ---------------------------------------------------------------------------
@@ -150,6 +159,18 @@ routerAdd('POST', '/backend/v1/users/password', (e) => {
     return e.json(500, { error: 'Falha ao gravar a nova senha. Tente novamente.' })
   }
 
+  // --- B2-PARTE 2: invalidação imediata do access token ativo do usuário-alvo ---
+  // setPassword() já regenera o tokenKey no core do PocketBase quando a senha muda;
+  // o refreshTokenKey() abaixo é a rede de segurança explícita, garantindo que o
+  // mecanismo seja o MESMO do logout (B2-parte 1) independentemente do caminho de save.
+  try {
+    target.refreshTokenKey()
+    app.save(target)
+  } catch (tokenErr) {
+    console.log('[UsersPassword] falha ao invalidar access token ativo: ' + tokenErr)
+    return e.json(500, { error: 'Falha ao invalidar o token de acesso. Tente novamente.' })
+  }
+
   // --- auditoria (silenciosa: nunca bloqueia a troca) ---
   try {
     const auditCol = $app.findCollectionByNameOrId('auth_audit')
@@ -169,6 +190,10 @@ routerAdd('POST', '/backend/v1/users/password', (e) => {
           targetRole,
       )
     }
+    auditRec.set(
+      'reason',
+      auditRec.getString('reason') + '; access token nativo invalidado (B2-parte 2)',
+    )
     auditRec.set('userId', target.id)
     auditRec.set('email', target.email())
     auditRec.set('ip', auditIp)
@@ -268,7 +293,7 @@ routerAdd('GET', '/backend/v1/users/sessions', (e) => {
 // ---------------------------------------------------------------------------
 // POST /backend/v1/users/sessions/revoke
 // Body: { targetUserId } — revoga TODAS as sessões ativas do usuário alvo
-// (access token nativo continua válido até expirar; o refresh é invalidado).
+// e invalida o access token nativo ativo (mesmo mecanismo do logout, B2-parte 1).
 // Permissões: a própria; root: qualquer; admin: exceto root.
 // ---------------------------------------------------------------------------
 routerAdd('POST', '/backend/v1/users/sessions/revoke', (e) => {
@@ -343,6 +368,18 @@ routerAdd('POST', '/backend/v1/users/sessions/revoke', (e) => {
     return e.json(500, { error: 'Falha ao revogar as sessões ativas.' })
   }
 
+  // --- B2-PARTE 2: invalidação imediata do access token ativo do usuário-alvo ---
+  // Mesmo mecanismo da B2-parte 1 (logout, auth_session.pb.js): regenera o tokenKey
+  // do registro users do alvo e o salva — todo access token emitido para aquele
+  // usuário deixa de ser aceito por findAuthRecordByToken NO ATO da revogação.
+  try {
+    target.refreshTokenKey()
+    app.save(target)
+  } catch (tokenErr) {
+    console.log('[UsersSessionsRevoke] falha ao invalidar access token ativo: ' + tokenErr)
+    return e.json(500, { error: 'Falha ao invalidar o token de acesso. Tente novamente.' })
+  }
+
   try {
     const auditCol = $app.findCollectionByNameOrId('auth_audit')
     const auditRec = new Record(auditCol)
@@ -356,7 +393,7 @@ routerAdd('POST', '/backend/v1/users/sessions/revoke', (e) => {
         : 'revogação por ' + caller.email() + ' (perfil ' + callerRole + ')') +
         ' — ' +
         revokedCount +
-        ' sessão(ões) encerrada(s)',
+        ' sessão(ões) encerrada(s); access token nativo invalidado (B2-parte 2)',
     )
     auditRec.set('ip', auditIp)
     auditRec.set('userAgent', auditUa)
