@@ -1990,7 +1990,10 @@ export const portalDb = {
           const found = await pb
             .collection(COLLECTIONS.students)
             .getFirstListItem(
-              `id = "${studentId}" || cpfRaw = "${(updates.cpf || '').replace(/\D/g, '')}"`,
+              `id = "${studentId}" || cpfRaw = "${(updates.cpf || '')
+                .replace(/\D/g, '')
+                .replace(/\\/g, '\\\\')
+                .replace(/"/g, '\\"')}"`,
             )
           if (found) {
             const rec = await pb.collection(COLLECTIONS.students).update(found.id, payload)
@@ -2110,7 +2113,11 @@ export const portalDb = {
         } catch {
           const found = await pb
             .collection(COLLECTIONS.courses)
-            .getFirstListItem(`id = "${courseId}" || code = "${updates.code || ''}"`)
+            .getFirstListItem(
+              `id = "${courseId}" || code = "${(updates.code || '')
+                .replace(/\\/g, '\\\\')
+                .replace(/"/g, '\\"')}"`,
+            )
           if (found) {
             const rec = await pb.collection(COLLECTIONS.courses).update(found.id, payload)
             return mapCourse(rec as unknown as AnyRec)
@@ -2207,7 +2214,9 @@ export const portalDb = {
             if (updates.email) {
               const found = await pb
                 .collection('users')
-                .getFirstListItem(`email = "${updates.email}"`)
+                .getFirstListItem(
+                  `email = "${(updates.email || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`,
+                )
               if (found) {
                 const rec = await pb.collection('users').update(found.id, authPayload)
                 return mapAuthUser(rec as unknown as AnyRec)
@@ -2236,7 +2245,11 @@ export const portalDb = {
         } catch {
           const found = await pb
             .collection(COLLECTIONS.appUsers)
-            .getFirstListItem(`id = "${userId}" || email = "${updates.email || ''}"`)
+            .getFirstListItem(
+              `id = "${userId}" || email = "${(updates.email || '')
+                .replace(/\\/g, '\\\\')
+                .replace(/"/g, '\\"')}"`,
+            )
           if (found) {
             const rec = await pb.collection(COLLECTIONS.appUsers).update(found.id, payload)
             return mapAppUser(rec as unknown as AnyRec)
@@ -2305,7 +2318,11 @@ export const portalDb = {
         } catch {
           const found = await pb
             .collection(COLLECTIONS.charges)
-            .getFirstListItem(`id = "${chargeId}" || code = "${updates.code || ''}"`)
+            .getFirstListItem(
+              `id = "${chargeId}" || code = "${(updates.code || '')
+                .replace(/\\/g, '\\\\')
+                .replace(/"/g, '\\"')}"`,
+            )
           if (found) {
             const rec = await pb.collection(COLLECTIONS.charges).update(found.id, payload)
             return mapCharge(rec as unknown as AnyRec)
@@ -2337,7 +2354,11 @@ export const portalDb = {
           // Se o registro tiver ID local ou id seed diferente, tenta localizar por categoria/nível
           const found = await pb
             .collection(COLLECTIONS.prices)
-            .getFirstListItem(`id = "${itemId}" || category = "${updates.category || ''}"`)
+            .getFirstListItem(
+              `id = "${itemId}" || category = "${(updates.category || '')
+                .replace(/\\/g, '\\\\')
+                .replace(/"/g, '\\"')}"`,
+            )
           if (found) {
             const rec = await pb.collection(COLLECTIONS.prices).update(found.id, payload)
             return mapPriceItem(rec as unknown as AnyRec)
