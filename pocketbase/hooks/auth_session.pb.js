@@ -29,6 +29,20 @@
  * (eventType, userId, email, reason, ip, userAgent). A gravação é embrulhada em
  * try/catch silencioso — falha de auditoria NUNCA interrompe o fluxo de login.
  * Nada sensível é persistido: sem senha, sem token, sem hash de token.
+ *
+ * B2-PARTE 1 (v0.0.155+): invalidação IMEDIATA do access token nativo.
+ *  - LOGOUT: além de revogar a auth_sessions, o usuário da sessão recebe
+ *    refreshTokenKey() (regenera o tokenKey do registro users) e é salvo —
+ *    todo access token emitido para aquele usuário (TTL 8h, migração 0064)
+ *    deixa de ser aceito por findAuthRecordByToken NO ATO do logout.
+ *    Quando o logout chega sem refresh token mas COM bearer válido, o
+ *    accessToken do bearer é invalidado da mesma forma.
+ *  - REFRESH: o token só é emitido se a sessão anterior existir, não estiver
+ *    revogada, não estiver expirada E o usuário da sessão for encontrado e
+ *    ativo — nenhuma emissão sem checagem prévia.
+ *  - Fora do escopo fechado desta rodada (seção 6 do achado-b2-delimitacao.md):
+ *    remoção do refreshToken do corpo, detecção de reuso, teto absoluto de
+ *    vida de sessão, users_password.pb.js / users_update.pb.js.
  */
 
 routerAdd('POST', '/backend/v1/auth/login', (e) => {
