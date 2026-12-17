@@ -1,10 +1,14 @@
-// v0.0.120 — Devolução de empréstimos da Biblioteca.
+// v0.0.160 — Devolução de empréstimos da Biblioteca.
 //
 // Rota dedicada POST /backend/v1/library/loans/return com gate de papel
 // [root, admin, secretaria, bibliotecario]. O papel bibliotecario NÃO tem
 // permissão de update direto na coleção library_loans: esta ação é a única
 // porta de escrita dele. Root/admin/secretaria continuam com o comportamento
 // de antes (o front chama esta mesma rota).
+//
+// B4-parte 2 (auditoria de segurança): returnDate passou a ser validado como
+// data de calendário REAL (mesmo padrão da D5 em validation.pb.js) e em janela
+// plausível (>= 2000-01-01 e <= hoje + 1 ano), rejeitando com 400 em português.
 //
 // Padrões do JSVM do Skip Cloud respeitados: `const app = $app` (não há global
 // app), toda a lógica INLINE no callback do routerAdd, contagem apenas via
@@ -65,6 +69,50 @@ routerAdd(
       const wasReturned = (loan.get('returnedAt') || '') + ''
       if (wasReturned) {
         fail(409, 'Este empréstimo já foi devolvido.')
+      }
+
+      // ---- B4-parte 2: returnDate = data de calendário real, em faixa plausível ----
+      // Mesmo padrão da D5 (validation.pb.js, charges.dueDate): além do formato,
+      // exige existência no calendário (2025-02-31 é rejeitado) e janela
+      // plausível (>= 2000-01-01 e <= hoje + 1 ano). Só bloqueia quando
+      // returnDate está sendo alterada na escrita: o 409 acima já garante que
+      // o empréstimo ainda não tem returnedAt, então qualquer returnDate
+      // informada aqui é uma mudança — registros antigos nunca são revalidados.
+      if (returnDate && returnDate !== wasReturned) {
+        const parts = returnDate.split('-')
+        const ano = parseInt(parts[0], 10)
+        const mes = parseInt(parts[1], 10)
+        const dia = parseInt(parts[2], 10)
+        const asDate = new Date(ano, mes - 1, dia)
+        if (
+          isNaN(asDate.getTime()) ||
+          asDate.getFullYear() !== ano ||
+          asDate.getMonth() !== mes - 1 ||
+          asDate.getDate() !== dia
+        ) {
+          console.log(
+            '[LibraryReturn] rejeitado: returnDate é data inexistente (' + returnDate + ')',
+          )
+          fail(
+            400,
+            'Data de devolução inválida: a data informada não existe no calendário (ex.: 2025-02-31 não existe).',
+          )
+        }
+        if (returnDate < '2000-01-01') {
+          console.log(
+            '[LibraryReturn] rejeitado: returnDate antes de 2000-01-01 (' + returnDate + ')',
+          )
+          fail(400, 'Data de devolução implausível: deve ser a partir de 2000-01-01.')
+        }
+        const maxDate = new Date()
+        maxDate.setFullYear(maxDate.getFullYear() + 1)
+        const maxIso = maxDate.toISOString().substring(0, 10)
+        if (returnDate > maxIso) {
+          console.log(
+            '[LibraryReturn] rejeitado: returnDate mais de 1 ano no futuro (' + returnDate + ')',
+          )
+          fail(400, 'Data de devolução implausível: não pode ser mais de 1 ano no futuro.')
+        }
       }
 
       // ---- Data de devolução (padrão AAAA-MM-DD, fuso de São Paulo) ----
