@@ -12,6 +12,10 @@
  *    orientações de devolução/renovação e identidade PortalCursos.NG.
  * 6. Disparo adicional em update de empréstimo (onRecordAfterUpdateSuccess com e.next()) e rota manual
  *    POST /backend/v1/library/notify-overdue para acionamento sob demanda via UI ou testes.
+ *
+ * B4-parte 4 (auditoria): nenhum valor dinâmico é concatenado em filtro de consulta
+ * (bind param {:param}, mesmo padrão de auth_session.pb.js e pagbank_orders.pb.js) e
+ * todo valor interpolado no HTML do e-mail passa por escapeHtml() (helper local, inline).
  */
 
 // -------------------------------------------------------------
@@ -19,6 +23,22 @@
 // Roda todo dia às 08:00 UTC (0 8 * * *)
 // -------------------------------------------------------------
 cronAdd('library_overdue_check', '0 8 * * *', () => {
+  // B4-parte 4: escape HTML — declarado DENTRO do callback (o cron roda em VM
+  // separada; declarações no topo do arquivo não entram no escopo).
+  const escapeHtml = (value) => {
+    return String(value == null ? '' : value)
+      .split('&')
+      .join('&amp;')
+      .split('<')
+      .join('&lt;')
+      .split('>')
+      .join('&gt;')
+      .split('"')
+      .join('&quot;')
+      .split("'")
+      .join('&#39;')
+  }
+
   try {
     const app = $app
     const now = new Date()
@@ -42,12 +62,14 @@ cronAdd('library_overdue_check', '0 8 * * *', () => {
       console.log('[LibraryEmail] Aviso ao carregar library_settings no cron:', err)
     }
 
+    // B4-parte 4: bind param — nenhum valor concatenado no filtro.
     const overdueLoans = app.findRecordsByFilter(
       'library_loans',
-      `returnedAt = "" && dueDate < "${todayIso}"`,
+      'returnedAt = "" && dueDate < {:today}',
       'dueDate',
       200,
       0,
+      { today: todayIso },
     )
 
     let sentCount = 0
@@ -86,12 +108,14 @@ cronAdd('library_overdue_check', '0 8 * * *', () => {
 
       if (!studentEmail) {
         try {
+          // B4-parte 4: bind param — studentId nunca concatenado no filtro.
           const userList = app.findRecordsByFilter(
             'users',
-            `studentId = "${studentId}" || email = "aluno@portalcursos.ng"`,
+            'studentId = {:sid} || email = "aluno@portalcursos.ng"',
             '-created',
             1,
             0,
+            { sid: studentId },
           )
           if (userList.length > 0) studentEmail = userList[0].getString('email')
         } catch (_) {}
@@ -109,6 +133,12 @@ cronAdd('library_overdue_check', '0 8 * * *', () => {
           }
         }
       } catch (_) {}
+
+      // B4-parte 4: escapa valores dinâmicos antes de interpolar no HTML do e-mail.
+      studentName = escapeHtml(studentName)
+      bookTitle = escapeHtml(bookTitle)
+      bookAuthor = escapeHtml(bookAuthor)
+      libraryEmail = escapeHtml(libraryEmail)
 
       // Calcula dias de atraso
       let daysOverdue = 1
@@ -171,7 +201,7 @@ cronAdd('library_overdue_check', '0 8 * * *', () => {
           </ul>
         </div>
         <p style="margin:0;font-size:12px;color:#64748b;">
-          Dúvidas? Entre em contato com a coordenação da biblioteca em <a href="mailto:${libraryEmail}" style="color:#60a5fa;">${libraryEmail}</a>.
+          Dúvidas? Entre em contato com a coordenação da biblioteca em <a href="mailto:${libraryEmail}">${libraryEmail}</a>.
         </p>
       </td>
     </tr>
@@ -223,6 +253,22 @@ cronAdd('library_overdue_check', '0 8 * * *', () => {
 // Sempre invoca e.next() no bloco finally
 // -------------------------------------------------------------
 onRecordAfterUpdateSuccess((e) => {
+  // B4-parte 4: escape HTML — declarado DENTRO do callback (hook roda em VM
+  // separada; declarações no topo do arquivo não entram no escopo).
+  const escapeHtml = (value) => {
+    return String(value == null ? '' : value)
+      .split('&')
+      .join('&amp;')
+      .split('<')
+      .join('&lt;')
+      .split('>')
+      .join('&gt;')
+      .split('"')
+      .join('&quot;')
+      .split("'")
+      .join('&#39;')
+  }
+
   try {
     const loan = e.record
     const returnedAt = loan.getString('returnedAt')
@@ -269,12 +315,14 @@ onRecordAfterUpdateSuccess((e) => {
 
         if (!studentEmail) {
           try {
+            // B4-parte 4: bind param — studentId nunca concatenado no filtro.
             const userList = app.findRecordsByFilter(
               'users',
-              `studentId = "${studentId}" || email = "aluno@portalcursos.ng"`,
+              'studentId = {:sid} || email = "aluno@portalcursos.ng"',
               '-created',
               1,
               0,
+              { sid: studentId },
             )
             if (userList.length > 0) studentEmail = userList[0].getString('email')
           } catch (_) {}
@@ -292,6 +340,12 @@ onRecordAfterUpdateSuccess((e) => {
             }
           }
         } catch (_) {}
+
+        // B4-parte 4: escapa valores dinâmicos antes de interpolar no HTML do e-mail.
+        studentName = escapeHtml(studentName)
+        bookTitle = escapeHtml(bookTitle)
+        bookAuthor = escapeHtml(bookAuthor)
+        libraryEmail = escapeHtml(libraryEmail)
 
         let daysOverdue = 1
         try {
@@ -393,6 +447,23 @@ routerAdd(
   'POST',
   '/backend/v1/library/notify-overdue',
   (e) => {
+    // B4-parte 4: escape HTML — declarado DENTRO do callback do routerAdd
+    // (callback roda em VM separada; declarações no topo do arquivo não entram
+    // no escopo e causariam ReferenceError).
+    const escapeHtml = (value) => {
+      return String(value == null ? '' : value)
+        .split('&')
+        .join('&amp;')
+        .split('<')
+        .join('&lt;')
+        .split('>')
+        .join('&gt;')
+        .split('"')
+        .join('&quot;')
+        .split("'")
+        .join('&#39;')
+    }
+
     // Gate de papel (inline: nada de topo entra no callback do routerAdd).
     // Permitidos: root, admin e a equipe da Biblioteca (perfil secretaria e o
     // papel bibliotecario criado para o módulo — mesmos papéis liberados no
@@ -427,12 +498,14 @@ routerAdd(
         }
       } catch (_) {}
 
+      // B4-parte 4: bind param — nenhum valor concatenado no filtro.
       const overdueLoans = app.findRecordsByFilter(
         'library_loans',
-        `returnedAt = "" && dueDate < "${todayIso}"`,
+        'returnedAt = "" && dueDate < {:today}',
         'dueDate',
         200,
         0,
+        { today: todayIso },
       )
 
       let sentCount = 0
@@ -472,12 +545,14 @@ routerAdd(
 
         if (!studentEmail) {
           try {
+            // B4-parte 4: bind param — studentId nunca concatenado no filtro.
             const userList = app.findRecordsByFilter(
               'users',
-              `studentId = "${studentId}" || email = "aluno@portalcursos.ng"`,
+              'studentId = {:sid} || email = "aluno@portalcursos.ng"',
               '-created',
               1,
               0,
+              { sid: studentId },
             )
             if (userList.length > 0) studentEmail = userList[0].getString('email')
           } catch (_) {}
@@ -495,6 +570,12 @@ routerAdd(
             }
           }
         } catch (_) {}
+
+        // B4-parte 4: escapa valores dinâmicos antes de interpolar no HTML do e-mail.
+        studentName = escapeHtml(studentName)
+        bookTitle = escapeHtml(bookTitle)
+        bookAuthor = escapeHtml(bookAuthor)
+        libraryEmail = escapeHtml(libraryEmail)
 
         let daysOverdue = 1
         try {
