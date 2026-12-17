@@ -1,33 +1,43 @@
-/// <reference path="../pb_data/types.d.ts" />
-
-/**
- * Integração PagBank — criação e consulta de pedidos no SANDBOX real.
- *
- * Endpoints (autenticados por token nativo PocketBase, padrão das rotas
- * de auditoria data_audit.pb.js — token do header authorization, perfis
- * root/admin/financeiro/professor/recepcionista):
- *   POST /backend/v1/pagbank/orders?chargeId=<id>&method=pix|cartao
- *         → cria o pedido no sandbox e grava ids/status/QR na cobrança interna
- *   GET  /backend/v1/pagbank/orders?chargeId=<id>
- *         → consulta o status atual do pedido no sandbox e atualiza a cobrança
- *
- * Fonte do token (nunca aparece na resposta, em logs ou no frontend):
- *   1. variável de ambiente PAGBANK_SANDBOX_TOKEN ($os.getenv)
- *   2. fallback: cofre interno _pagbank_config (migração 0043, tela root)
- * Sem nenhuma das fontes → 503 "Integração PagBank não configurada
- * (token do sandbox ausente)" — nunca mascarado como erro genérico.
- *
- * A resposta ao frontend devolve SOMENTE orderId/status/QR — nunca o token
- * nem o corpo completo do PagBank.
- *
- * NOTAS JSVM (Skip Cloud):
- *  - callbacks de routerAdd rodam em pool de VMs separado: TODA a lógica é
- *    INLINE no callback (declarações de topo não são visíveis).
- *  - usar `const app = $app` (não existe global `app`).
- *  - NÃO existe app.countRecordsByFilter — usar findRecordsByFilter.
- *  - $http.send com URL ABSOLUTA (https://sandbox.api.pagseguro.com/...):
- *    URL relativa lança 'unsupported protocol scheme' (503 em massa no passado).
- */
+// v0.0.161 — Integração PagBank: criação e consulta/liquidação de pedidos
+// no SANDBOX real.
+//
+// B4-parte 3 (auditoria de segurança, docs/achado-b4-delimitacao.md §5):
+//  1. WHITELIST de papéis: as duas rotas aceitam apenas a equipe de
+//     financeiro/root/admin (root, admin, financeiro — mesmos papéis que
+//     operam o financeiro no portal). Antes bastava "role != aluno".
+//     Aluno e qualquer papel fora da whitelist recebem 403 em português.
+//  2. TRILHA DE AUDITORIA: a liquidação (GET que sincroniza status PAID e
+//     grava status=pago na cobrança interna) grava registro em data_audit
+//     com o mesmo padrão de library_return.pb.js / auth_session.pb.js —
+//     quem liquidou (id + email + nome), a cobrança/pedido, valor, método
+//     e o resultado da operação. Alterações relevantes de status do pedido
+//     também ficam registradas. Auditoria à prova de falhas: nunca
+//     interrompe a operação.
+//
+// Endpoints (autenticados por token nativo PocketBase, padrão das rotas
+// de auditoria data_audit.pb.js — token do header authorization):
+//   POST /backend/v1/pagbank/orders?chargeId=<id>&method=pix|cartao
+//         → cria o pedido no sandbox e grava ids/status/QR na cobrança interna
+//   GET  /backend/v1/pagbank/orders?chargeId=<id>
+//         → consulta o status atual do pedido no sandbox e liquida a cobrança
+//
+// Fonte do token (nunca aparece na resposta, em logs ou no frontend):
+//   1. variável de ambiente PAGBANK_SANDBOX_TOKEN ($os.getenv)
+//   2. fallback: cofre interno _pagbank_config (migração 0043, tela root)
+// Sem nenhuma das fontes → 503 "Integração PagBank não configurada
+// (token do sandbox ausente)" — nunca mascarado como erro genérico.
+//
+// A resposta ao frontend devolve SOMENTE orderId/status/QR — nunca o token
+// nem o corpo completo do PagBank.
+//
+// NOTAS JSVM (Skip Cloud):
+//  - callbacks de routerAdd rodam em pool de VMs separado: TODA a lógica é
+//    INLINE no callback (declarações de topo não são visíveis).
+//  - usar `const app = $app` (não existe global `app`).
+//  - NÃO existe app.countRecordsByFilter — usar findRecordsByFilter.
+//  - $http.send com URL ABSOLUTA (https://sandbox.api.pagseguro.com/...):
+//    URL relativa lança 'unsupported protocol scheme' (503 em massa no passado).
+//  - BadRequestError/ForbiddenError são válidos no JSVM para 400/403.
 
 // ---------------------------------------------------------------------------
 // POST /backend/v1/pagbank/orders — cria pedido no sandbox do PagBank
@@ -54,15 +64,29 @@ routerAdd('POST', '/backend/v1/pagbank/orders', (e) => {
     return e.json(401, { error: 'Sessão inválida ou expirada.' })
   }
 
-  // --- autorização: perfis operacionais (aluno nunca cria pedido) ---
+  // --- B4-parte 3: whitelist explícita de papéis da equipe de financeiro ---
+  // Antes bastava "role != 'aluno'": qualquer perfil de menor privilégio
+  // criava pedidos no sandbox. Agora só root/admin/financeiro operam pedidos.
+  const pagbankRoles = ['root', 'admin', 'financeiro']
   const viewerRole = String(viewer.getString('role') || '').toLowerCase()
-  if (viewerRole === 'aluno') {
-    return e.json(403, { error: 'Acesso negado.' })
+  if (pagbankRoles.indexOf(viewerRole) === -1) {
+    console.log(
+      '[PagBankOrders] 403 POST: papel fora da whitelist (' +
+        (viewerRole || 'vazio') +
+        ') usuário ' +
+        (viewer.id || ''),
+    )
+    return e.json(403, {
+      error:
+        'Acesso negado: apenas perfis de financeiro (root/admin/financeiro) podem criar pedidos.',
+    })
   }
 
   // --- parâmetros ---
   const body = reqInfo.body || {}
-  const chargeId = String(body.chargeId || '').trim()
+  const chargeId = String(body.chargeId || '')
+    .trim()
+    .substring(0, 15)
   const method = String(body.method || 'pix')
     .trim()
     .toLowerCase()
@@ -278,6 +302,49 @@ routerAdd('POST', '/backend/v1/pagbank/orders', (e) => {
     })
   }
 
+  // --- B4-parte 3: trilha em data_audit da CRIAÇÃO do pedido ---
+  try {
+    const auditCol = app.findCollectionByNameOrId('data_audit')
+    const auditRec = new Record(auditCol)
+    auditRec.set('action', 'update')
+    auditRec.set('recordRef', chargeId)
+    auditRec.set(
+      'recordLabel',
+      String(chargeRec.getString('description') || chargeCode || '').substring(0, 150),
+    )
+    auditRec.set('actorId', viewer.id + '')
+    try {
+      auditRec.set('actorEmail', String(viewer.email() || ''))
+    } catch (e1) {}
+    try {
+      auditRec.set('actorName', String(viewer.getString('name') || viewer.email() || ''))
+    } catch (e2) {}
+    auditRec.set('collName', 'charges')
+    auditRec.set('src', 'app')
+    try {
+      auditRec.set('changesJson', [
+        {
+          field: 'pagbankOrder',
+          from: '',
+          to:
+            'pedido PagBank criado: id=' +
+            extOrderId +
+            ' status=' +
+            extStatus +
+            ' metodo=' +
+            method +
+            ' valor= R$ ' +
+            (amountValue / 100).toFixed(2) +
+            ' resultado=sucesso',
+        },
+      ])
+    } catch (e3) {}
+    app.save(auditRec)
+  } catch (auditErr) {
+    // auditoria à prova de falhas: nunca interrompe a criação do pedido
+    console.log('[PagBankOrders] falha ao gravar trilha de criação: ' + auditErr)
+  }
+
   return e.json(200, {
     ok: true,
     mode: 'sandbox',
@@ -294,6 +361,7 @@ routerAdd('POST', '/backend/v1/pagbank/orders', (e) => {
 
 // ---------------------------------------------------------------------------
 // GET /backend/v1/pagbank/orders?chargeId=<id> — status atual no sandbox
+// (é ESTA rota que LIQUIDA a cobrança interna quando o sandbox confirma PAID)
 // ---------------------------------------------------------------------------
 routerAdd('GET', '/backend/v1/pagbank/orders', (e) => {
   const app = $app
@@ -318,12 +386,25 @@ routerAdd('GET', '/backend/v1/pagbank/orders', (e) => {
     return e.json(401, { error: 'Sessão inválida ou expirada.' })
   }
 
+  // --- B4-parte 3: mesma whitelist da criação (root/admin/financeiro) ---
+  const pagbankRoles = ['root', 'admin', 'financeiro']
   const viewerRole = String(viewer.getString('role') || '').toLowerCase()
-  if (viewerRole === 'aluno') {
-    return e.json(403, { error: 'Acesso negado.' })
+  if (pagbankRoles.indexOf(viewerRole) === -1) {
+    console.log(
+      '[PagBankOrders] 403 GET: papel fora da whitelist (' +
+        (viewerRole || 'vazio') +
+        ') usuário ' +
+        (viewer.id || ''),
+    )
+    return e.json(403, {
+      error:
+        'Acesso negado: apenas perfis de financeiro (root/admin/financeiro) podem consultar/liquidar pedidos.',
+    })
   }
 
-  const chargeId = String(q.chargeId || '').trim()
+  const chargeId = String(q.chargeId || '')
+    .trim()
+    .substring(0, 15)
   if (!chargeId) {
     return e.json(400, { error: 'Informe o id da cobrança (chargeId).' })
   }
@@ -445,9 +526,12 @@ routerAdd('GET', '/backend/v1/pagbank/orders', (e) => {
               : extStatus
 
   const isPaid = extStatus === 'PAID'
+  const amountInt = Math.round(Number(chargeRec.getFloat('amount') || 0) * 100)
 
   // --- sincroniza a cobrança interna com o status real ---
   let internalStatus = String(chargeRec.getString('status') || 'pendente')
+  let liquidado = false
+  let beforeStatus = internalStatus
   try {
     chargeRec.set('pagbankChargeStatus', extStatus)
     if (isPaid && internalStatus !== 'pago') {
@@ -462,6 +546,7 @@ routerAdd('GET', '/backend/v1/pagbank/orders', (e) => {
       chargeRec.set('method', payMethod)
       chargeRec.set('paidAt', paidAt)
       internalStatus = 'pago'
+      liquidado = true
     }
     app.save(chargeRec)
   } catch (saveErr) {
@@ -472,6 +557,58 @@ routerAdd('GET', '/backend/v1/pagbank/orders', (e) => {
         saveErr +
         ')',
     )
+  }
+
+  // --- B4-parte 3: trilha em data_audit da LIQUIDAÇÃO / mudança de status ---
+  // Grava quando: (a) a cobrança foi LIQUIDADA (status interno pendente→pago),
+  // ou (b) o status do pedido no sandbox mudou desde o último status gravado.
+  // Consulta de status sem mudança nenhuma não polui a trilha.
+  if (liquidado || (extStatus !== beforeStatus && extStatus !== 'UNKNOWN')) {
+    try {
+      const auditCol = app.findCollectionByNameOrId('data_audit')
+      const auditRec = new Record(auditCol)
+      auditRec.set('action', 'update')
+      auditRec.set('recordRef', chargeId)
+      auditRec.set(
+        'recordLabel',
+        String(chargeRec.getString('description') || chargeRec.getString('code') || '').substring(
+          0,
+          150,
+        ),
+      )
+      auditRec.set('actorId', viewer.id + '')
+      try {
+        auditRec.set('actorEmail', String(viewer.email() || ''))
+      } catch (e1) {}
+      try {
+        auditRec.set('actorName', String(viewer.getString('name') || viewer.email() || ''))
+      } catch (e2) {}
+      auditRec.set('collName', 'charges')
+      auditRec.set('src', 'app')
+      try {
+        auditRec.set('changesJson', [
+          {
+            field: liquidado ? 'status' : 'pagbankChargeStatus',
+            from: beforeStatus,
+            to: liquidado ? 'pago' : extStatus,
+            detalhe:
+              (liquidado ? 'LIQUIDACAO via PagBank: ' : 'pedido PagBank status: ') +
+              'pedidoId=' +
+              extOrderId +
+              ' metodo=' +
+              String(chargeRec.getString('method') || '') +
+              ' valor= R$ ' +
+              (amountInt / 100).toFixed(2) +
+              ' resultado=' +
+              (liquidado ? 'liquidado' : 'status sincronizado'),
+          },
+        ])
+      } catch (e3) {}
+      app.save(auditRec)
+    } catch (auditErr) {
+      // auditoria à prova de falhas: nunca interrompe a liquidação
+      console.log('[PagBankOrders] falha ao gravar trilha de liquidação: ' + auditErr)
+    }
   }
 
   return e.json(200, {
