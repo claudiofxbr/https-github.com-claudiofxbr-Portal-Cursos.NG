@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T14:48:30.114Z",
+  "generatedAt": "2026-12-17T14:55:41.168Z",
   "collections": [
     {
       "name": "users",
@@ -3281,7 +3281,8 @@
       "indexes": [
         "CREATE INDEX idx_auth_audit_event ON auth_audit (eventType, created)",
         "CREATE INDEX idx_auth_audit_email ON auth_audit (email)",
-        "CREATE INDEX `idx_auth_audit_email_created` ON `auth_audit` (email,created)"
+        "CREATE INDEX `idx_auth_audit_email_created` ON `auth_audit` (email,created)",
+        "CREATE INDEX `idx_auth_audit_created` ON `auth_audit` (created)"
       ]
     },
     {
@@ -3368,7 +3369,8 @@
       "indexes": [
         "CREATE INDEX idx_data_audit_coll ON data_audit (collName, created)",
         "CREATE INDEX idx_data_audit_action ON data_audit (action, created)",
-        "CREATE INDEX idx_data_audit_actor ON data_audit (actorEmail)"
+        "CREATE INDEX idx_data_audit_actor ON data_audit (actorEmail)",
+        "CREATE INDEX `idx_data_audit_created` ON `data_audit` (created)"
       ]
     }
   ]
