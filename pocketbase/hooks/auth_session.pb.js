@@ -47,6 +47,16 @@
  *  - Fora do escopo fechado desta rodada (seção 6 do achado-b2-delimitacao.md):
  *    remoção do refreshToken do corpo, detecção de reuso, teto absoluto de
  *    vida de sessão, users_password.pb.js / users_update.pb.js.
+ *
+ * B4-PARTE 1 (v0.0.159) — sanitização de entrada, sub-achado 1.1 do
+ * achado-b4-delimitacao.md:
+ *  - LOGIN: o campo `email` do corpo é cortado a 254 caracteres (máximo válido
+ *    de um e-mail RFC 5321) antes de ser usado na conferência com o token e
+ *    gravado na trilha auth_audit — antes ia cru, sem limite, e a rota é
+ *    acessível sem autenticação.
+ *  - REFRESH/LOGOUT: o refresh token (cookie OU corpo) é cortado a 512
+ *    caracteres antes de ser hasheado — o valor real tem 64; o teto impede
+ *    payloads de megabytes por requisição (bind param já evita injeção).
  */
 
 routerAdd('POST', '/backend/v1/auth/login', (e) => {
@@ -61,9 +71,11 @@ routerAdd('POST', '/backend/v1/auth/login', (e) => {
   // (aceita com ou sem o prefixo "Bearer ").
   const rawAuth = String(headers['authorization'] || headers['Authorization'] || '').trim()
   const nativeToken = rawAuth.replace(/^Bearer\s+/i, '').trim()
+  // B4-parte 1: corte de tamanho antes de qualquer uso (conferência + auth_audit).
   const email = String(body.email || '')
     .trim()
     .toLowerCase()
+    .slice(0, 254)
 
   const auditIp = String(headers['x-forwarded-for'] || headers['x-real-ip'] || '').slice(0, 50)
   const auditUa = String(headers['user-agent'] || headers['User-Agent'] || '').slice(0, 250)
@@ -249,7 +261,8 @@ routerAdd('POST', '/backend/v1/auth/refresh', (e) => {
   }
 
   const tokenFromBody = String(body.refreshToken || '').trim()
-  const refreshToken = tokenFromCookie || tokenFromBody
+  // B4-parte 1: teto de 512 caracteres (token real tem 64) antes de hashear.
+  const refreshToken = (tokenFromCookie || tokenFromBody).slice(0, 512)
 
   if (!refreshToken) {
     return e.json(401, { error: 'Sessão expirada ou não fornecida. Faça login.' })
@@ -456,7 +469,8 @@ routerAdd('POST', '/backend/v1/auth/logout', (e) => {
   }
 
   const tokenFromBody = String(body.refreshToken || '').trim()
-  const refreshToken = tokenFromCookie || tokenFromBody
+  // B4-parte 1: teto de 512 caracteres (token real tem 64) antes de hashear.
+  const refreshToken = (tokenFromCookie || tokenFromBody).slice(0, 512)
 
   // v0.0.97: coleta os dados de auditoria antes de qualquer retorno
   const auditIp = String(headers['x-forwarded-for'] || headers['x-real-ip'] || '').slice(0, 50)
