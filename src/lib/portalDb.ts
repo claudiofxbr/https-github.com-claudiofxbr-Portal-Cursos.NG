@@ -429,18 +429,6 @@ export const COLLECTIONS = {
 // Senha padrão dos 9 usuários demo na coleção users do PocketBase
 export const DEMO_USER_PASSWORD = 'Portal#2025'
 
-// E-mail da conta de serviço DEDICADA no PocketBase (collection users, papel
-// bibliotecario, roleTitle 'Conta de Serviço (interna)' — migração 0059).
-// Nenhum usuário real usa este e-mail: portal@portalcursos.ng é o bibliotecário.
-export const SERVICE_ACCOUNT_EMAIL = 'svc@portalcursos.ng'
-
-// Conta compartilhada de serviço usada como fallback apenas quando não há
-// usuário real autenticado no PocketBase (ex.: boot inicial antes do login).
-const SERVICE_AUTH = {
-  identity: SERVICE_ACCOUNT_EMAIL,
-  password: DEMO_USER_PASSWORD,
-}
-
 // URL pública de um arquivo armazenado no PocketBase.
 export function pbFileUrl(collection: string, recordId: string, filename: string): string {
   const base = pb.baseUrl.replace(/\/$/, '')
@@ -448,60 +436,38 @@ export function pbFileUrl(collection: string, recordId: string, filename: string
   return `${base}/api/files/${collection}/${recordId}/${encodeURIComponent(filename)}`
 }
 
-// A auth collection `users` oculta o campo `email` em leituras de não
-// superusuário quando o registro tem emailVisibility = false (padrão das
-// contas demo). O espelho legado app_users guarda o MESMO e-mail como campo
-// comum visível — é a fonte de reconciliação do e-mail real por nome.
-// Retorna null quando o espelho está vazio ou ilegível.
-async function fetchEmailsByNameMirror(): Promise<Map<string, string> | null> {
-  try {
-    const rows = await pb.collection(COLLECTIONS.appUsers).getFullList({ sort: 'name' })
-    const byName = new Map<string, string>()
-    for (const row of rows) {
-      const email = String(row?.email || '').trim()
-      const name = String(row?.name || '')
-        .trim()
-        .toLowerCase()
-      if (email && name) byName.set(name, email)
-    }
-    return byName.size > 0 ? byName : null
-  } catch {
-    return null
-  }
-}
-
 // Contas reais e ativas da collection `users` para a aba de contas da tela de
-// login. Mesma leitura da listagem de Usuários & Equipe (getFullList em users,
-// mapeamento mapAuthUser), filtrando status = "ativo" e apenas a conta de
-// serviço dedicada svc@portalcursos.ng — nunca portal@ nem outros usuários.
-// O e-mail real de cada conta é reconciliado (emailVisibility esconde o campo
-// na auth collection): prevalece o e-mail visível no próprio registro; na
-// falta dele, o e-mail homônimo do espelho app_users e, por último, o da lista
-// demo estática. Contas sem e-mail resolvível são OCULTADAS — um card sem
-// e-mail não consegue autenticar (bug: preenchia só a senha e o clique em
-// "Entrar no Portal" caía na validação "Informe e-mail e senha").
-// Retorna null quando a leitura do banco falha (a tela decide o fallback).
+// login — Passo 2b do plano A1 (v0.0.146): em vez de autenticar como a conta
+// de serviço svc@ para ler a collection users, chama a rota PÚBLICA do
+// servidor GET /backend/v1/portal/accounts (pocketbase/hooks/
+// portal_credentials.pb.js), que lê com privilégio do SERVIDOR e devolve
+// apenas as contas ativas com e-mail resolvível (a conta dedicada svc@ já
+// vem oculta lá — nunca o bibliotecário real portal@).
+// Sessão: os mesmos mecanismos de fetchPortalBoot (bearer do access token em
+// memória + cookie HttpOnly pc_refresh_token via credentials: 'include').
+// Retorna null em 401 (sem sessão) ou falha de rede (a tela decide o fallback).
 export async function fetchLoginAccounts(): Promise<UserAccount[] | null> {
   try {
-    await ensureAuth()
-    const [authUsers, mirror] = await Promise.all([
-      pb.collection('users').getFullList({ sort: 'name' }),
-      fetchEmailsByNameMirror(),
-    ])
-    const merged = authUsers
-      .filter((u) => u.email !== SERVICE_ACCOUNT_EMAIL)
+    const baseUrl = pb.baseUrl.replace(/\/$/, '')
+    const token = pb.authStore.token
+    const resp = await fetch(`${baseUrl}/backend/v1/portal/accounts`, {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: 'include',
+    })
+    if (resp.status === 401) {
+      // Sem sessão válida: comportamento já existente (o PortalContext tenta
+      // o refresh silencioso e cai no estado de fallback local / login).
+      return null
+    }
+    if (!resp.ok) {
+      throw new Error(`Falha ao carregar contas de login (${resp.status}).`)
+    }
+    const data = (await resp.json()) as { accounts?: unknown }
+    const list = Array.isArray(data.accounts) ? (data.accounts as AnyRec[]) : []
+    const merged = list
       .map((u) => mapAuthUser(u as unknown as AnyRec))
       .filter((u) => u.status === 'ativo')
-      .map((u) => {
-        const visibleEmail = u.email.trim()
-        if (visibleEmail) return u
-        const nameKey = u.name.trim().toLowerCase()
-        const mirrorEmail = mirror?.get(nameKey) || ''
-        const demoEmail =
-          DEMO_ACCOUNTS.find((d) => d.name.trim().toLowerCase() === nameKey)?.email || ''
-        const email = mirrorEmail || demoEmail
-        return email ? { ...u, email } : u
-      })
       .filter((u) => u.email.trim() !== '')
     return merged.length > 0 ? merged : null
   } catch (err) {
@@ -510,29 +476,30 @@ export async function fetchLoginAccounts(): Promise<UserAccount[] | null> {
   }
 }
 
-// Pré-checagem de e-mail duplicado para os formulários de criação de usuário:
-// consulta por e-mail EXATO na auth collection `users` e no espelho legado
-// app_users (a leitura do campo email em users funciona no filtro do servidor
-// mesmo com emailVisibility = false — o filtro roda sobre o dado gravado).
+// Pré-checagem de e-mail duplicado para os formulários de criação de usuário —
+// Passo 2b do plano A1 (v0.0.146): em vez de autenticar como a conta de
+// serviço svc@ para ler a collection users, chama a rota PÚBLICA do servidor
+// POST /backend/v1/portal/check-email (pocketbase/hooks/
+// portal_credentials.pb.js), que consulta por e-mail EXATO na auth collection
+// `users` e no espelho legado app_users (a consulta server-side funciona
+// mesmo com emailVisibility = false — o filtro roda sobre o dado gravado) e
+// devolve apenas { exists: bool }, com rate limit por IP contra enumeração.
 // Retorna true apenas quando a leitura confirma a existência; falha de rede
 // devolve false (a validação do PocketBase no create continua sendo a barreira).
 export async function checkEmailExists(email: string): Promise<boolean> {
   const target = email.trim().toLowerCase()
   if (!target) return false
   try {
-    await ensureAuth()
-    const rec = await pb.collection('users').getFirstListItem(`email = "${target}"`, {
-      fields: 'id',
+    const baseUrl = pb.baseUrl.replace(/\/$/, '')
+    const resp = await fetch(`${baseUrl}/backend/v1/portal/check-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ email: target }),
     })
-    return Boolean(rec?.id)
-  } catch {
-    // Não encontrado em users: tenta o espelho legado antes de concluir.
-  }
-  try {
-    const rec = await pb
-      .collection(COLLECTIONS.appUsers)
-      .getFirstListItem(`email = "${target}"`, { fields: 'id' })
-    return Boolean(rec?.id)
+    if (!resp.ok) return false
+    const data = (await resp.json()) as { exists?: boolean }
+    return Boolean(data.exists)
   } catch {
     return false
   }
@@ -558,30 +525,6 @@ async function safeList<T>(run: () => Promise<T[]>, fallback: T[]): Promise<T[]>
 
 // ---------- auth ----------
 
-let serviceAuthPromise: Promise<void> | null = null
-
-// Garante que o cliente PocketBase tenha um token válido.
-// Se um usuário já estiver autenticado na sessão real (pb.authStore.isValid),
-// reutiliza essa sessão real diretamente. Caso contrário, autentica temporariamente
-// com a conta de serviço compartilhada para viabilizar as leituras iniciais.
-export async function ensureAuth(): Promise<void> {
-  if (pb.authStore.isValid && pb.authStore.record) {
-    return
-  }
-
-  if (!serviceAuthPromise) {
-    serviceAuthPromise = pb
-      .collection('users')
-      .authWithPassword(SERVICE_AUTH.identity, SERVICE_AUTH.password)
-      .then(() => undefined)
-      .catch((err) => {
-        serviceAuthPromise = null
-        throw err
-      })
-  }
-  return serviceAuthPromise
-}
-
 // Realiza login em duas camadas via endpoint seguro /backend/v1/auth/login:
 // - Emite Access Token curto em memória (salvo no authStore do cliente PocketBase)
 // - Emite Refresh Token em cookie HttpOnly + Secure gerenciado pelo servidor
@@ -589,7 +532,6 @@ export async function loginWithPassword(
   email: string,
   password: string,
 ): Promise<{ user: UserAccount; token: string }> {
-  serviceAuthPromise = null
   const normalizedEmail = email.trim().toLowerCase()
 
   // 1) Validação de senha pelo mecanismo NATIVO do PocketBase (única fonte de verdade).
@@ -717,7 +659,6 @@ export async function logoutAuth(): Promise<void> {
     }).catch(() => {})
   } finally {
     pb.authStore.clear()
-    serviceAuthPromise = null
   }
 }
 
@@ -866,48 +807,38 @@ export interface RootUserListFilter {
   status?: string
 }
 
-// Listagem PAGINADA de TODOS os usuários da collection users para o painel
-// exclusivo do root. Mesmos mecanismos da listagem de Usuários & Equipe:
-// leitura em users + reconciliação do e-mail pelo espelho app_users
-// (emailVisibility esconde o campo nas contas demo). Filtra a conta de
-// serviço svc@ (SERVICE_ACCOUNT_EMAIL). Erros PROPAGAM — o painel exibe o
-// erro real do servidor em vez de lista vazia silenciosa.
+// Listagem PAGINADA de TODOS os usuários para o painel exclusivo do root —
+// Passo 2b do plano A1 (v0.0.146): em vez de autenticar como a conta de
+// serviço svc@ para ler a collection users, chama a rota AUTENTICADA do
+// servidor GET /backend/v1/portal/users (pocketbase/hooks/
+// portal_credentials.pb.js, restrita a role root), que lê com privilégio do
+// SERVIDOR e devolve os e-mails já reconciliados pelo espelho app_users
+// (emailVisibility esconde o campo nas contas demo) e a conta de serviço
+// svc@ já oculta. Erros PROPAGAM — o painel exibe o erro real do servidor
+// em vez de lista vazia silenciosa; 401 (sem sessão) também, para o
+// comportamento já existente de sessão expirada.
 export async function fetchAllUsersForRoot(
   filter: RootUserListFilter = {},
 ): Promise<RootUserListPage> {
-  await ensureAuth()
-  const conds: string[] = []
-  const search = (filter.search || '').trim()
-  if (search) {
-    const esc = search.replace(/"/g, '\\"')
-    conds.push(`(name ~ "${esc}" || email ~ "${esc}")`)
+  const baseUrl = pb.baseUrl.replace(/\/$/, '')
+  const token = pb.authStore.token
+  const params = new URLSearchParams()
+  params.set('page', String(filter.page || 1))
+  params.set('perPage', String(filter.perPage || 15))
+  if (filter.search && filter.search.trim()) params.set('search', filter.search.trim())
+  if (filter.role) params.set('role', filter.role)
+  if (filter.status) params.set('status', filter.status)
+  const qs = params.toString()
+  const resp = await fetch(`${baseUrl}/backend/v1/portal/users${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: 'include',
+  })
+  if (!resp.ok) {
+    const errBody = (await resp.json().catch(() => ({}))) as { error?: string }
+    throw new Error(errBody.error || `Falha ao carregar usuários (${resp.status}).`)
   }
-  if (filter.role) conds.push(`role = "${filter.role}"`)
-  if (filter.status) conds.push(`status = "${filter.status}"`)
-  const list = await pb
-    .collection(COLLECTIONS.users)
-    .getList(filter.page || 1, filter.perPage || 15, {
-      sort: '-created',
-      filter: conds.join(' && '),
-    })
-  const mirror = await fetchEmailsByNameMirror()
-  const items: RootUserRow[] = list.items
-    .filter((u) => u.email !== SERVICE_ACCOUNT_EMAIL)
-    .map((u) => {
-      const mapped = mapAuthUser(u as unknown as AnyRec)
-      const visibleEmail = mapped.email.trim()
-      let withEmail = mapped
-      if (!visibleEmail) {
-        const nameKey = mapped.name.trim().toLowerCase()
-        const mirrorEmail =
-          mirror?.get(nameKey) ||
-          DEMO_ACCOUNTS.find((d) => d.name.trim().toLowerCase() === nameKey)?.email ||
-          ''
-        if (mirrorEmail) withEmail = { ...mapped, email: mirrorEmail }
-      }
-      return { ...withEmail, updated: String((u as unknown as AnyRec).updated || '') }
-    })
-  return { items, totalItems: list.totalItems, page: list.page, perPage: list.perPage }
+  return (await resp.json()) as RootUserListPage
 }
 
 // Altera o vínculo de aluno (studentId) de um usuário DIRETAMENTE pela API de
@@ -1859,12 +1790,10 @@ export async function loadAllData(): Promise<{
     return Array.isArray(value) ? (value as AnyRec[]) : []
   }
 
-  // A rota já oculta a conta de serviço dedicada (svc@) da lista de usuários e
+  // A rota já oculta a conta de serviço dedicada da lista de usuários e
   // zera o e-mail das contas com emailVisibility = false — o filtro local é
   // mantido como barreira extra, igual à leitura direta que havia aqui.
-  const users = bootList('users')
-    .filter((u) => str(u.email) !== SERVICE_ACCOUNT_EMAIL)
-    .map((u) => mapAuthUser(u))
+  const users = bootList('users').map((u) => mapAuthUser(u))
 
   const students = bootList('students').map((r) => mapStudent(r))
   const courses = bootList('courses').map((r) => mapCourse(r))
@@ -3401,7 +3330,6 @@ export const portalDb = {
 
   listClasses: () =>
     safeList(async () => {
-      await ensureAuth()
       const [classRecs, scheduleRecs] = await Promise.all([
         pb.collection(COLLECTIONS.classes).getFullList({ sort: '-created' }),
         pb.collection(COLLECTIONS.classSchedules).getFullList({ sort: 'startTime' }),
@@ -3415,7 +3343,6 @@ export const portalDb = {
 
   listClassSchedules: (classId?: string) =>
     safeList(async () => {
-      await ensureAuth()
       const filter = classId ? `classId = "${classId}"` : ''
       const list = await pb.collection(COLLECTIONS.classSchedules).getFullList({
         filter,

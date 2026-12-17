@@ -72,7 +72,6 @@ import {
   AnyRec,
   parseVideoUrl,
   DEFAULT_LIBRARY_SETTINGS,
-  SERVICE_ACCOUNT_EMAIL,
   checkEmailExists,
 } from '@/lib/portalDb'
 import { enrollmentDb } from '@/lib/enrollmentDb'
@@ -514,11 +513,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     try {
       if (pb.authStore.isValid && pb.authStore.record) {
         const authRec = pb.authStore.record as unknown as AnyRec
-        // Apenas a conta de serviço dedicada (svc@) não vira usuário corrente;
-        // usuários reais (inclusive portal@, o bibliotecário) entram normalmente.
-        if (authRec.email !== SERVICE_ACCOUNT_EMAIL) {
-          return mapAuthUser(authRec)
-        }
+        // A conta de serviço dedicada não existe mais no fluxo do frontend
+        // (A1 passo 2b). Qualquer registro de sessão em memória é um usuário
+        // real (inclusive portal@, o bibliotecário).
+        return mapAuthUser(authRec)
       }
     } catch {
       // silencioso
@@ -633,15 +631,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         if (found) setCurrentUser(found)
       } else if (pb.authStore.isValid && pb.authStore.record) {
         const rec = pb.authStore.record as unknown as AnyRec
-        // Igual acima: só a conta de serviço dedicada (svc@) é ignorada aqui.
-        if (rec.email !== SERVICE_ACCOUNT_EMAIL) {
-          const authUser = mapAuthUser(rec)
-          const found = data.users.find(
-            (u) => u.id === authUser.id || u.email.toLowerCase() === authUser.email.toLowerCase(),
-          )
-          setCurrentUser(found || authUser)
-          setIsGateUnlocked(true)
-        }
+        // Igual acima: a conta de serviço não existe mais no fluxo do frontend
+        // (A1 passo 2b). Qualquer registro de sessão em memória é um usuário real.
+        const authUser = mapAuthUser(rec)
+        const found = data.users.find(
+          (u) => u.id === authUser.id || u.email.toLowerCase() === authUser.email.toLowerCase(),
+        )
+        setCurrentUser(found || authUser)
+        setIsGateUnlocked(true)
       }
 
       setIsBackendReady(true)
