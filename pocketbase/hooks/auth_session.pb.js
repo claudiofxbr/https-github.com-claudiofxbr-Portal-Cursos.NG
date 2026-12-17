@@ -30,13 +30,17 @@
  * try/catch silencioso — falha de auditoria NUNCA interrompe o fluxo de login.
  * Nada sensível é persistido: sem senha, sem token, sem hash de token.
  *
- * B2-PARTE 1 (v0.0.155+): invalidação IMEDIATA do access token nativo.
- *  - LOGOUT: além de revogar a auth_sessions, o usuário da sessão recebe
- *    refreshTokenKey() (regenera o tokenKey do registro users) e é salvo —
- *    todo access token emitido para aquele usuário (TTL 8h, migração 0064)
- *    deixa de ser aceito por findAuthRecordByToken NO ATO do logout.
- *    Quando o logout chega sem refresh token mas COM bearer válido, o
- *    accessToken do bearer é invalidado da mesma forma.
+ * B2-PARTE 1 (v0.0.157): invalidação IMEDIATA do access token nativo no logout.
+ *  - LOGOUT: quando o refresh token é apresentado, além de revogar a
+ *    auth_sessions o callback busca o registro users da sessão, chama
+ *    record.refreshTokenKey() (regenera o tokenKey) e o salva com app.save —
+ *    mecanismo idêntico ao de users_password.pb.js (B2-parte 2).
+ *    Todo access token emitido para aquele usuário (TTL 8h, migração 0064)
+ *    deixa de ser aceito por findAuthRecordByToken NO ATO do logout. A falha
+ *    dessa invalidação é registrada em log e NUNCA impede o logout (a sessão
+ *    já está revogada a essa altura).
+ *    Fora do escopo (não implementado): invalidação via bearer quando o logout
+ *    chega sem refresh token.
  *  - REFRESH: o token só é emitido se a sessão anterior existir, não estiver
  *    revogada, não estiver expirada E o usuário da sessão for encontrado e
  *    ativo — nenhuma emissão sem checagem prévia.
@@ -473,6 +477,20 @@ routerAdd('POST', '/backend/v1/auth/logout', (e) => {
         const sessionRec = list[0]
         sessionRec.set('revoked', true)
         app.save(sessionRec)
+
+        // B2-PARTE 1: invalidação imediata do access token nativo — mecanismo
+        // idêntico ao de users_password.pb.js (B2-parte 2): refreshTokenKey()
+        // regenera o tokenKey do registro users e app.save persiste a mudança,
+        // derrubando todo access token (TTL 8h, migração 0064) já emitido.
+        // Falha aqui é logada e NUNCA impede o logout.
+        try {
+          const target = app.findRecordById('users', sessionRec.getString('userId'))
+          target.refreshTokenKey()
+          app.save(target)
+        } catch (tokenErr) {
+          console.log('[AuthLogout] falha ao invalidar access token ativo: ' + tokenErr)
+        }
+
         try {
           const auditCol = $app.findCollectionByNameOrId('auth_audit')
           const auditRec = new Record(auditCol)
