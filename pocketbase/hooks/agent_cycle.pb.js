@@ -22,6 +22,7 @@ routerAdd(
   'GET',
   '/backend/v1/agents/overview',
   (e) => {
+    const app = $app
     // --- inline helpers (JSVM: nada de topo entra no callback) ---
     const isAdmin = (function () {
       try {
