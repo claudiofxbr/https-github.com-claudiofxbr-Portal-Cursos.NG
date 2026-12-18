@@ -528,19 +528,47 @@ async function safeList<T>(run: () => Promise<T[]>, fallback: T[]): Promise<T[]>
 // Realiza login em duas camadas via endpoint seguro /backend/v1/auth/login:
 // - Emite Access Token curto em memória (salvo no authStore do cliente PocketBase)
 // - Emite Refresh Token em cookie HttpOnly + Secure gerenciado pelo servidor
-export async function loginWithPassword(
+//
+// Sequência OBRIGATÓRIA e serializada (cada passo espera o anterior terminar):
+//   (1) logout da sessão anterior, se houver (revoga o tokenKey antigo);
+//   (2) auth-with-password nativo, que emite um token novo;
+//   (3) POST /backend/v1/auth/login apresentando EXATAMENTE o token retornado em (2).
+// Nunca reaproveitar token residual em memória: após o logout o token antigo é
+// rejeitado pelo servidor (findAuthRecordByToken) e a rota devolve 401.
+let loginQueue: Promise<unknown> = Promise.resolve()
+
+export function loginWithPassword(
+  email: string,
+  password: string,
+): Promise<{ user: UserAccount; token: string }> {
+  const run = loginQueue.then(
+    () => performLogin(email, password),
+    () => performLogin(email, password),
+  )
+  loginQueue = run.catch(() => undefined)
+  return run
+}
+
+async function performLogin(
   email: string,
   password: string,
 ): Promise<{ user: UserAccount; token: string }> {
   const normalizedEmail = email.trim().toLowerCase()
 
-  // 1) Validação de senha pelo mecanismo NATIVO do PocketBase (única fonte de verdade).
+  // (1) Sessão anterior: aguarda o logout terminar antes de qualquer nova autenticação.
+  if (pb.authStore.token) {
+    await logoutAuth()
+  }
+
+  // (2) Validação de senha pelo mecanismo NATIVO do PocketBase (única fonte de verdade).
   //    Um e-mail/senha inválidos param aqui com erro 400. O hook de rate limit
   //    (auth_rate_limit.pb.js) devolve mensagens diferenciadas — usuário
   //    inexistente, senha errada ou bloqueio por excesso de tentativas — que
   //    chegam aqui em err.response.message e são repassadas à tela de login.
+  let nativeToken = ''
   try {
-    await pb.collection('users').authWithPassword(normalizedEmail, password)
+    const authData = await pb.collection('users').authWithPassword(normalizedEmail, password)
+    nativeToken = authData.token
   } catch (err) {
     pb.authStore.clear()
     let serverMessage = ''
@@ -553,9 +581,8 @@ export async function loginWithPassword(
     throw new Error(serverMessage || 'Credenciais inválidas.')
   }
 
-  // 2) Registra a sessão de duas camadas no backend, apresentando o token nativo
-  //    recém-emitido (o hook confere o token in-process, sem revalidar a senha).
-  const nativeToken = pb.authStore.token
+  // (3) Registra a sessão de duas camadas no backend, apresentando o token nativo
+  //    retornado por (2) — não o que estava em memória antes.
   const baseUrl = pb.baseUrl.replace(/\/$/, '')
   const resp = await fetch(`${baseUrl}/backend/v1/auth/login`, {
     method: 'POST',
