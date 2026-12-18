@@ -53,8 +53,9 @@ migrate(
 
     const usersCollection = app.findCollectionByNameOrId('users')
     const record = new Record(usersCollection)
-    // id dedicado e estável (15 chars): facilita auditoria e o hook break-glass
-    record.set('id', 'root2contingnc01')
+    // id dedicado e estável (15 chars — limite do PocketBase): facilita auditoria
+    // e o hook break-glass, que referencia a conta por e-mail, não por id.
+    record.set('id', 'root2conting001')
     record.setEmail(CONTINGENCY_EMAIL)
     record.set('emailVisibility', false)
     record.setVerified(true)
